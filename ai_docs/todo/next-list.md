@@ -244,7 +244,7 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
-- **N-041** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH4
+- **N-041** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1141-n047-n048-n041-level-bankcache-recorder-gaps
   Dropped blocks are written as silence where they fell instead of spliced
   out: `f32Ring` records each dropped span (consecutive drops merge) and
   publishes a gap marker before the next accepted samples; `Pop` returns
@@ -254,14 +254,14 @@ Closures before this file existed live in the session docs' bodies.
   `TestRecorderKeepsTimelineThroughDrops` (bursts into a tiny ring; every
   block at its own offset as itself or silence; fails if markers are
   ignored), all under -race.
-- **N-048** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH4
+- **N-048** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1141-n047-n048-n041-level-bankcache-recorder-gaps
   `bankCache` holds `weak.Pointer`s: each source's meltysynth Synthesizer
   is the strong reference, so a bank stays shared while any channel plays it
   and is freed by the GC once none does (`runtime.AddCleanup` drops the
   entry). No refcounting in the swap paths; page renders only ask about
   banks in use. `TestBankCacheReleasesUnusedBanks` (fails if the cache pins
   banks). Code in `28610ce`.
-- **N-047** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH4
+- **N-047** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1141-n047-n048-n041-level-bankcache-recorder-gaps
   `SourceState.LevelSet` (flag, not a pointer, so callers passing only
   `LevelDB` and old scenes keep their meaning); `captureSource` sets it and
   `SetChannelSource` uses the type default only when no level was given.

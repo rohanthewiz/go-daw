@@ -13,6 +13,7 @@ type TransportBar struct {
 	Duplex     bool
 	MetroBPM   string // persisted tempo rendered into the BPM input
 	MetroBeats string // persisted beats-per-bar; selects the matching meter option
+	Soloing    bool   // any channel soloed: the monitor is on the solo bus (N-033)
 }
 
 // Render satisfies element.Component.
@@ -86,6 +87,17 @@ func (t TransportBar) Render(b *element.Builder) (x any) {
 			if !t.Duplex {
 				b.SpanClass("badge warn").T("playback-only")
 			}
+		}),
+		// Solo indicator and clear-all key (N-033). Lit while any channel is
+		// soloed, because then the speakers are not playing the mix (the
+		// solo bus replaces it on the monitor output) and that should never
+		// be easy to miss; pressing it clears every solo at once, the way a
+		// desk's "clear solo" works. app.js keeps it in step with the strips.
+		b.Wrap(func() {
+			attrs := []string{"id", "solo-clear", "aria-label", "Clear all solos",
+				"title", "Solo active: the speakers play the soloed channels, not the mix. Click to clear all solos."}
+			attrs = append(attrs, pressedAttrs(t.Soloing)...)
+			b.ButtonClass("solo-clear", attrs...).T("Solo")
 		}),
 		// Master meter and clock (N-030), the Ui24R TOPNAV pair: the
 		// transport bar is sticky, so the mix level and the time stay in

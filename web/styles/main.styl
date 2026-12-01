@@ -691,6 +691,38 @@ input[type="range"]::-moz-range-track
 // ---- mute ------------------------------------------------------------------
 // Full-width key across the strip, dark until engaged and then the console's
 // mute red — the one control that must be readable from across a room.
+// MUTE and SOLO share a row on channel strips (N-033); group strips keep a
+// full-width MUTE.
+.key-row
+  display flex
+  gap 4px
+  > button
+    flex 1
+
+// SOLO lights yellow, the Ui24R's solo colour, distinct from MUTE's red.
+.solo-btn
+  padding 6px 0
+  font-size 12px
+  letter-spacing 1.5px
+  color #9a9ca0
+  &[data-on="1"]
+    background linear-gradient(to bottom, #e9cf3a, #c9a915 55%, #9a7f0c)
+    border-color #f3e07a
+    color #1a1606
+    text-shadow none
+    box-shadow inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 8px rgba(233, 207, 58, 0.55)
+
+// Transport solo indicator: dark until a solo is on, then lit and blinking
+// gently, since the speakers are not playing the mix.
+.solo-clear
+  color #8d8e90
+  &[data-on="1"]
+    background linear-gradient(to bottom, #e9cf3a, #c9a915 55%, #9a7f0c)
+    border-color #f3e07a
+    color #1a1606
+    text-shadow none
+    animation recblink 1.4s infinite
+
 .mute-btn
   padding 6px 0
   font-size 12px

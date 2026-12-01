@@ -43,6 +43,7 @@ func MixerPage(d PageData) string {
 				Duplex:     d.Duplex,
 				MetroBPM:   d.MetroBPM,
 				MetroBeats: d.MetroBeats,
+				Soloing:    d.Console.AnySolo(),
 			}),
 
 			b.DivClass("console").R(

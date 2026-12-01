@@ -223,6 +223,13 @@
     return ro;
   }
 
+  // paintSoloClear lights the transport's SOLO key while any strip is
+  // soloed (N-033): the speakers are then on the solo bus, not the mix.
+  function paintSoloClear() {
+    var key = document.getElementById("solo-clear");
+    if (key) setPressed(key, !!document.querySelector('.solo-btn[data-on="1"]'));
+  }
+
   // setPressed sets a latching key's state: data-on for the lamp, and
   // aria-pressed so assistive tech hears a toggle and its state (N-044).
   function setPressed(el, on) {
@@ -335,17 +342,32 @@
   document.addEventListener("click", function (e) {
     var el = e.target;
 
-    if (el.classList.contains("mute-btn")) {
+    // MUTE and SOLO keys (SOLO on channels only, N-033) share one path:
+    // the key's data-param names what it toggles.
+    if (el.classList.contains("mute-btn") || el.classList.contains("solo-btn")) {
       var on = el.dataset.on === "1" ? 0 : 1;
+      var param = el.dataset.param;
       setPressed(el, on);
       var t = el.dataset.target, id = el.dataset.id;
       var url = t === "ch" ? "/api/channel/" + id + "/param" : "/api/group/" + id + "/param";
-      markSent(ctlKey(t, id, "", "mute"));
+      markSent(ctlKey(t, id, "", param));
+      if (param === "solo") paintSoloClear();
       // Optimistic, so the key answers at once; rolled back if the server
-      // refuses, so the button never shows a mute the console doesn't have.
-      post(url, { name: "mute", value: on }).then(function (r) {
-        if (!r.ok) setPressed(el, !on);
+      // refuses, so the button never shows a state the console doesn't have.
+      post(url, { name: param, value: on }).then(function (r) {
+        if (!r.ok) {
+          setPressed(el, !on);
+          if (param === "solo") paintSoloClear();
+        }
       });
+      return;
+    }
+
+    // Clear every solo at once (the transport's lit SOLO key). Each strip's
+    // key goes through its own post, so pushes, rollback and other tabs
+    // behave exactly as for a click on each SOLO.
+    if (el.id === "solo-clear") {
+      document.querySelectorAll('.solo-btn[data-on="1"]').forEach(function (b) { b.click(); });
       return;
     }
 
@@ -2220,6 +2242,12 @@
     if (c.p === "mute" && (c.t === "ch" || c.t === "grp")) {
       el = document.querySelector('.mute-btn[data-target="' + c.t + '"][data-id="' + id + '"]');
       if (el) setPressed(el, c.v >= 0.5);
+      return;
+    }
+    if (c.p === "solo" && c.t === "ch") {
+      el = document.querySelector('.solo-btn[data-target="ch"][data-id="' + id + '"]');
+      if (el) setPressed(el, c.v >= 0.5);
+      paintSoloClear();
       return;
     }
     if (c.t === "ch" && c.p === "group") {

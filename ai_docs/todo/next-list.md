@@ -62,11 +62,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   Let plugin modules declare their own `--fam` family colour. Contingent on a
   plugin wanting one.
 
-- **N-033** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · value low
-  SOLO key + solo bus. Left out of the restyle on purpose ("a control that does
-  nothing is worse than a missing one"); needs `mixer.Channel` state,
-  master-sum bypass logic and scene persistence.
-
 - **N-039** · raised `2026-1118-0719-reliability-pass` · value medium
   Decide network exposure. `httpAddr` defaults to `:8000` (all
   interfaces), and source endpoints accept any filesystem path (`wav`,
@@ -191,6 +186,17 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-033** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-BATCH8
+  AFL solo, as a "solo bus" on a desk: `Channel.Solo` sends a channel's
+  post-fader output to `mixer.SoloBus` (own safety limiter); while any solo
+  is on, the engine's monitor output (after the recorder tap, where the
+  click goes) plays the solo bus instead of the master, crossfaded over a
+  block. Mix, meters and takes are unchanged. SOLO keys beside MUTE, a lit
+  transport SOLO key that clears all, pushes to other tabs, scenes save it
+  (`ChannelState.Solo`, omitempty). Tests: `TestSoloChangesMonitorNotMix`,
+  `TestSoloCrossfadeHasNoStep` (engine, no device), `TestSceneSolo`;
+  headless: keys, indicator, clear-all, push, reload and scene recall.
+  Hearing it on real speakers falls under N-049/N-050-style checks.
 - **N-022** · raised `2026-0731-1316-tap-tempo-tutorial-progress` · closed 2026-12-01, 2026-1201-BATCH8
   New `#tut-stats` line beside the step counter shows the lesson's record
   (best, last, passes) idle and while playing; the counter turns amber

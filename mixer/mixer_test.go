@@ -697,3 +697,31 @@ func TestSceneRoundTripBankFX(t *testing.T) {
 		t.Fatal("recalled FX states differ from the saved ones")
 	}
 }
+
+// TestSceneSolo (N-033): solo is saved and recalled per channel, and a
+// scene with nothing soloed carries no solo key at all (omitempty), so
+// scenes from before solo existed and solo-free ones encode the same way.
+func TestSceneSolo(t *testing.T) {
+	src := NewConsole(3, 0, testRate, testBlock)
+	blob, _ := json.Marshal(src.Snapshot())
+	if strings.Contains(string(blob), `"solo"`) {
+		t.Fatal("a scene with nothing soloed mentions solo")
+	}
+	src.Channels[1].Solo.Store(true)
+	blob, _ = json.Marshal(src.Snapshot())
+	var scene SceneState
+	if err := json.Unmarshal(blob, &scene); err != nil {
+		t.Fatal(err)
+	}
+	dst := NewConsole(3, 0, testRate, testBlock)
+	dst.Channels[0].Solo.Store(true) // a solo the scene doesn't have is cleared
+	if err := dst.ApplyScene(scene); err != nil {
+		t.Fatal(err)
+	}
+	if dst.Channels[0].Solo.Load() || !dst.Channels[1].Solo.Load() || dst.Channels[2].Solo.Load() {
+		t.Fatal("recalled solos differ from the saved ones")
+	}
+	if !dst.AnySolo() {
+		t.Fatal("AnySolo false with channel 2 soloed")
+	}
+}

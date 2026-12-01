@@ -124,12 +124,25 @@ func (cs ChannelStrip) Render(b *element.Builder) (x any) {
 			),
 		),
 
-		b.Wrap(func() {
-			attrs := []string{"data-target", "ch", "data-id", strconv.Itoa(id), "data-param", "mute",
-				"aria-label", "Mute channel " + strconv.Itoa(id)}
-			attrs = append(attrs, pressedAttrs(ch.Mute.Load())...)
-			b.ButtonClass("mute-btn", attrs...).T("MUTE")
-		}),
+		// MUTE and SOLO side by side, as on the desk. SOLO is AFL: the
+		// channel goes to the solo bus, which the monitor plays instead of
+		// the mix while anything is soloed; the mix itself is unchanged
+		// (N-033, mixer.SoloBus).
+		b.DivClass("key-row").R(
+			b.Wrap(func() {
+				attrs := []string{"data-target", "ch", "data-id", strconv.Itoa(id), "data-param", "mute",
+					"aria-label", "Mute channel " + strconv.Itoa(id)}
+				attrs = append(attrs, pressedAttrs(ch.Mute.Load())...)
+				b.ButtonClass("mute-btn", attrs...).T("MUTE")
+			}),
+			b.Wrap(func() {
+				attrs := []string{"data-target", "ch", "data-id", strconv.Itoa(id), "data-param", "solo",
+					"aria-label", "Solo channel " + strconv.Itoa(id),
+					"title", "Solo: hear this channel alone on the monitor output; the mix and recordings are unchanged"}
+				attrs = append(attrs, pressedAttrs(ch.Solo.Load())...)
+				b.ButtonClass("solo-btn", attrs...).T("SOLO")
+			}),
+		),
 
 		faderDeck(b, "ch", strconv.Itoa(id), ch.GainDB.Get(), "ch-"+strconv.Itoa(id)),
 	)

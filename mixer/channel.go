@@ -30,6 +30,10 @@ type Channel struct {
 	GainDB *dsp.ParamCell // input gain, -60..+12 dB
 	Pan    *dsp.ParamCell // -1..+1
 	Mute   atomic.Bool
+	// Solo puts this channel's post-fader output on the console's AFL solo
+	// bus, which replaces the master on the monitor output while anything
+	// is soloed (N-033, see SoloBus). It never changes the mix itself.
+	Solo atomic.Bool
 	// GroupIdx: 0 = route direct to master, 1..G = group bus number.
 	GroupIdx atomic.Int32
 
@@ -460,6 +464,8 @@ func (c *Channel) ApplyParam(name string, value float64) error {
 		c.Pan.Set(clampF(value, -1, 1))
 	case "mute":
 		c.Mute.Store(onOff)
+	case "solo":
+		c.Solo.Store(onOff)
 
 	case "gate.enabled":
 		c.Gate.Enabled.Store(onOff)

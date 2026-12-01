@@ -22,6 +22,8 @@ type Console struct {
 	Channels   []*Channel
 	Groups     []*Group
 	Master     *Master
+	// Solo is the AFL solo bus feeding the monitor output (N-033).
+	Solo *SoloBus
 
 	// LiveFeed is the engine's capture buffer; needed here so ApplyScene can
 	// reconstruct "live" sources.
@@ -40,6 +42,7 @@ func NewConsole(numChannels, numGroups int, sampleRate float64, maxBlock int) *C
 		SampleRate: sampleRate,
 		MaxBlock:   maxBlock,
 		Master:     NewMaster(sampleRate, maxBlock),
+		Solo:       NewSoloBus(sampleRate, maxBlock),
 		LiveFeed:   &source.LiveFeed{L: make([]float32, maxBlock), R: make([]float32, maxBlock)},
 	}
 	for i := 1; i <= numChannels; i++ {
@@ -77,7 +80,10 @@ type ChannelState struct {
 	GainDB float64 `json:"gainDb"`
 	Pan    float64 `json:"pan"`
 	Mute   bool    `json:"mute"`
-	Group  int     `json:"group"` // 0 = direct to master
+	// Solo is saved with the scene, as the item asked; omitempty keeps
+	// scenes without solos (all of them, before N-033) byte-identical.
+	Solo  bool `json:"solo,omitempty"`
+	Group int  `json:"group"` // 0 = direct to master
 
 	Gate   GateState      `json:"gate"`
 	HPF    FilterState    `json:"hpf"`
@@ -194,6 +200,7 @@ func (c *Console) Snapshot() SceneState {
 			GainDB: ch.GainDB.Get(),
 			Pan:    ch.Pan.Get(),
 			Mute:   ch.Mute.Load(),
+			Solo:   ch.Solo.Load(),
 			Group:  int(ch.GroupIdx.Load()),
 			Gate: GateState{
 				Enabled:      ch.Gate.Enabled.Load(),
@@ -383,6 +390,7 @@ func applyStrip(ch *Channel, cs ChannelState) {
 		{"gain", cs.GainDB},
 		{"pan", cs.Pan},
 		{"mute", b(cs.Mute)},
+		{"solo", b(cs.Solo)},
 
 		{"gate.enabled", b(cs.Gate.Enabled)},
 		{"gate.threshold", cs.Gate.ThresholdDB},

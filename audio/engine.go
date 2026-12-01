@@ -238,10 +238,18 @@ func (e *Engine) processBlock(outAll, inAll []float32, offset, n int) {
 		g.Clear(n)
 	}
 	con.Master.Clear(n)
+	con.Solo.Clear(n)
 
-	// 3) Render channels and sum each into its routing target.
+	// 3) Render channels and sum each into its routing target. A soloed
+	//    channel's output also goes to the solo bus (AFL: post-fader,
+	//    post-pan, post-mute), whatever its routing.
+	anySolo := false
 	for _, ch := range con.Channels {
 		l, r := ch.ProcessBlock(n)
+		if ch.Solo.Load() {
+			con.Solo.Add(l, r)
+			anySolo = true
+		}
 
 		dstL, dstR := con.Master.L, con.Master.R
 		if gi := int(ch.GroupIdx.Load()); gi >= 1 && gi <= len(con.Groups) {
@@ -272,12 +280,17 @@ func (e *Engine) processBlock(outAll, inAll []float32, offset, n int) {
 		rec.Push(out)
 	}
 
-	// 7) Metronome click, deliberately after the recorder tap: the click is
+	// 7) Monitor path. While anything is soloed the device plays the solo
+	//    bus instead of the master (crossfaded on the switch); after the
+	//    recorder tap, so a solo never reaches a take (N-033).
+	con.Solo.Monitor(out, n, anySolo)
+
+	// 8) Metronome click, deliberately after the recorder tap: the click is
 	//    a monitoring aid the player hears but a bounce never contains —
 	//    standard DAW behavior, and it spares takes from click bleed.
 	e.click.Render(out, n)
 
-	// 8) Hand the block to the device.
+	// 9) Hand the block to the device.
 	copy(outAll[offset*2:(offset+n)*2], out)
 }
 

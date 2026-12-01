@@ -449,6 +449,9 @@ var builtin = []Step{
 		Body: "Silences this channel at its output. The source keeps running and the " +
 			"meter keeps moving, so unmuting drops you back into a song already in " +
 			"progress rather than starting it over.",
+		Tip: "SOLO, beside it, is for listening: the speakers play only the soloed " +
+			"channels while the mix, the meters and any recording carry on unchanged. " +
+			"The SOLO key in the top bar lights while any solo is on; press it to clear them all.",
 		Do: &Do{Ask: "Mute the channel, then unmute it.", Kind: DoClick},
 	},
 	{

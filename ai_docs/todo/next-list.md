@@ -182,7 +182,7 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   and the oscillator, omitting the additive synth, the SoundFont source and
   the MIDI song player (all in the strip's Src select).
 
-- **N-052** · raised `2026-1201-1114-n032-ui-harness` · value low
+- **N-052** · raised `2026-1201-1117-n032-n024-n040-ui-harness-countin-rweb` · value low
   Source-row sliders overflow the strip: in the `.src-osc` and `.src-synth`
   rows, `osc.freq`, `osc.level` and `synth.level` end 7 px past the strip's
   right edge (measured at 1440 px wide with `ui_shot`). Pre-existing; first
@@ -285,7 +285,7 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
-- **N-040** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1114-n032-ui-harness
+- **N-040** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1117-n032-n024-n040-ui-harness-countin-rweb
   Premise stale upstream: rweb v0.5.0 (already tagged) recovers per
   connection and refuses an over-cap Content-Length before any handler,
   without allocating. go-daw bumped v0.1.26 → v0.5.0, caps bodies at 64 KB
@@ -293,12 +293,12 @@ Closures before this file existed live in the session docs' bodies.
   (`plugin_smoke` OK). Probed on `ui_server`: a 10^14 Content-Length, a
   100 KB body and a 100 KB chunked body each get 413 with the server still up;
   SSE meters still flow.
-- **N-024** · raised `2026-0731-1735-countin-metro-bpm` · closed 2026-12-01, 2026-1201-1114-n032-ui-harness
+- **N-024** · raised `2026-0731-1735-countin-metro-bpm` · closed 2026-12-01, 2026-1201-1117-n032-n024-n040-ui-harness-countin-rweb
   `countIn(done)` counts one bar of `#metro-beats` via new
   `metroBeatsPerBar()` (shared with the record count-in); tooltip and tour
   tip say "one bar". Checked in headless Chrome (`ui_shot`): 3/4, 6/8, 2/4
   give 3, 6, 2 clicks with one accent; toggle off gives none.
-- **N-032** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-1114-n032-ui-harness
+- **N-032** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-1117-n032-n024-n040-ui-harness-countin-rweb
   `arch_test_scripts/ui_server` serves the real UI over a console whose
   engine is never started (no sound, no mic; scratch DB and takes dir), and
   `arch_test_scripts/ui_shot/shot.sh` + `shot.mjs` drive headless Chrome over

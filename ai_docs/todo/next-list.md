@@ -30,7 +30,7 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (Closed, Non-goals, or a move between the three).
 - Open, Validate and Roadmap each stay in ID order.
 
-**Next ID:** N-054
+**Next ID:** N-055
 
 ## Open
 
@@ -112,13 +112,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   control surface), and/or restrict source paths to the configured
   soundbanks/midifiles/recordings dirs. A product decision, not a fix.
 
-- **N-044** · raised `2026-1118-0719-reliability-pass` · value low
-  Accessibility gaps: faders and slider labels have no accessible name
-  (`<label>` not bound to its input), log sliders expose 0..1000 instead of
-  the real value (`aria-valuetext`), mute/REC state lives only in `data-on`
-  (`aria-pressed`), and Space is captured for the pedal even on a focused
-  button.
-
 - **N-046** · raised `2026-1118-0719-reliability-pass` · value low
   `PolySynth` spends one `math.Sin` per partial per voice per sample. Since
   the N-003 presets that is up to eight (pad, pluck): ~214 µs per 256-frame
@@ -128,6 +121,15 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   rotation (one complex multiply, periodic renormalization) or per-preset
   wavetables for the harmonic presets would cut it several-fold. Only worth
   it if voice count grows or slower CPUs show it.
+
+- **N-054** · raised `2026-1201-BATCH5` · value low
+  Log sliders run 0..1000, so a rendered value lands on a rounded position
+  and the first touch re-reads it: EQ mid 1000 Hz becomes 998, gate release
+  120 ms becomes 119, the LPF's 20k becomes 19.9k (seen comparing
+  aria-valuetext before and after a no-op input in headless Chrome). The
+  readout jumps on first touch without the cap moving. A finer log range
+  (0..10000) in `logPos`/`sliderValue`, or rendering the readout from the
+  quantized position, would fix it.
 
 ## Validate
 
@@ -230,6 +232,17 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-044** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH5
+  Every slider, fader and section toggle has an `aria-label` naming where it
+  is and what it sets (`ariaName`: "Channel 3 EQ mid frequency", "Group 2
+  fader", "Channel 1 gate"), and sliders carry `aria-valuetext` (readout +
+  unit, pan spelled out; module units via `data-unit`), kept current by
+  `updateReadout`/`fmtValueText`. MUTE, REC and CLICK carry `aria-pressed`
+  (server `pressedAttrs`, client `setPressed`). Space on a focused
+  button/checkbox/summary presses it instead of the pedal. Tests:
+  `TestAccessibleNames`, `TestValueText`; headless: 272 sliders all named,
+  JS value text equals the server's on all 166 exactly-positioned ones, Space
+  pedals from a slider but not from MUTE or a toggle. Found N-054.
 - **N-052** · raised `2026-1201-1117-n032-n024-n040-ui-harness-countin-rweb` · closed 2026-12-01, 2026-1201-BATCH5
   The `.src-*` rows are flex items of `.src-row`, and their automatic
   min-width (min-content, which counts the range input's ~129px intrinsic

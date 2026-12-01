@@ -65,3 +65,62 @@ func TestFillStyle(t *testing.T) {
 		}
 	}
 }
+
+// TestAccessibleNames pins the names screen readers announce (N-044): every
+// control says where it is and what it sets, with the legends spelled out.
+func TestAccessibleNames(t *testing.T) {
+	cases := []struct {
+		target, param, label string
+		id                   int
+		want                 string
+	}{
+		{"ch", "eq2.freq", "Frq", 3, "Channel 3 EQ mid frequency"},
+		{"ch", "gate.attack", "Atk", 1, "Channel 1 gate attack"},
+		{"ch", "comp.ratio", "Ratio", 2, "Channel 2 compressor ratio"},
+		{"ch", "reverb.predelay", "PreDly", 1, "Channel 1 reverb pre-delay"},
+		{"ch", "pan", "Pan", 4, "Channel 4 pan"},
+		{"ch", "gate.enabled", "On", 1, "Channel 1 gate"},
+		{"ch", "hpf.enabled", "HPF", 1, "Channel 1 high-pass filter"},
+		{"src", "osc.level", "Lvl", 1, "Channel 1 source oscillator level"},
+		{"src", "sfont.drums", "Drums", 4, "Channel 4 source SoundFont drums"},
+		{"ch", "gain", "", 5, "Channel 5 fader"},
+		{"grp", "gain", "", 2, "Group 2 fader"},
+	}
+	for _, c := range cases {
+		if got := ariaName(c.target, c.id, c.param, c.label); got != c.want {
+			t.Errorf("ariaName(%s,%d,%s,%s) = %q, want %q", c.target, c.id, c.param, c.label, got, c.want)
+		}
+	}
+	if got := faderName("master", "0"); got != "Master fader" {
+		t.Errorf("faderName(master) = %q", got)
+	}
+}
+
+// TestValueText pins aria-valuetext (N-044). app.js's fmtValueText mirrors
+// it case for case; the headless check in the session doc compares the two
+// on every rendered slider.
+func TestValueText(t *testing.T) {
+	cases := []struct {
+		param, unit string
+		v           float64
+		want        string
+	}{
+		{"pan", "", 0, "center"},
+		{"pan", "", -0.45, "left 45"},
+		{"pan", "", 1, "right 100"},
+		{"eq2.freq", "", 1200, "1.2k Hz"},
+		{"gain", "", -6, "-6.0 dB"},
+		{"comp.makeup", "", 3, "+3.0 dB"},
+		{"gate.threshold", "", -50, "-50.0 dB"},
+		{"osc.level", "", -24, "-24.0 dB"},
+		{"comp.attack", "", 12.5, "12.5 ms"},
+		{"reverb.mix", "", 0.3, "30%"},
+		{"comp.ratio", "", 4, "4.0:1"},
+		{"time", "ms", 350, "350 ms"}, // module unit wins
+	}
+	for _, c := range cases {
+		if got := valueText(c.v, c.param, c.unit); got != c.want {
+			t.Errorf("valueText(%v, %s, %q) = %q, want %q", c.v, c.param, c.unit, got, c.want)
+		}
+	}
+}

@@ -28,9 +28,7 @@ func (t TransportBar) Render(b *element.Builder) (x any) {
 		b.Wrap(func() {
 			attrs := []string{"id", "rec-btn",
 				"title", "Record · starts after a one-bar count-in (press again to abort, shift-click to skip the count-in)"}
-			if t.Recording {
-				attrs = append(attrs, "data-on", "1")
-			}
+			attrs = append(attrs, pressedAttrs(t.Recording)...)
 			b.ButtonClass("rec-btn", attrs...).T("● REC")
 		}),
 		b.SpanClass("rec-time", "id", "rec-time").T(""),
@@ -41,7 +39,7 @@ func (t TransportBar) Render(b *element.Builder) (x any) {
 		// as plain controls with ids (not data-param) so the generic
 		// parameter dispatcher leaves them alone.
 		b.DivClass("metro-box").R(
-			b.ButtonClass("metro-btn", "id", "metro-btn",
+			b.ButtonClass("metro-btn", "id", "metro-btn", "aria-pressed", "false",
 				"title", "Metronome on/off · tap 3+ times to set tempo").T("◆ CLICK"),
 			// The persisted BPM is rendered server-side (not fetched after
 			// load) so the input never flashes a default before settling —

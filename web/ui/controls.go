@@ -69,6 +69,12 @@ func slider(b *element.Builder, target string, id int, param, label string,
 		"data-target", target,
 		"data-id", strconv.Itoa(id),
 		"data-param", param,
+		// N-044: the visible legend ("Frq", "Atk") is ambiguous out of
+		// context and the <label> isn't bound to the input, so screen
+		// readers announced every slot as an unnamed slider. aria-valuetext
+		// gives the real value: a log slider's raw value is 0..1000.
+		"aria-label", ariaName(target, id, param, label),
+		"aria-valuetext", valueText(value, param, ""),
 	}
 	if scale == "log" {
 		pos := logPos(value, min, max)
@@ -117,6 +123,9 @@ func toggle(b *element.Builder, target string, id int, param, label string, on b
 		"data-target", target,
 		"data-id", strconv.Itoa(id),
 		"data-param", param,
+		// The wrapping label's text alone ("On") doesn't say which section
+		// it switches (N-044).
+		"aria-label", ariaName(target, id, param, label),
 	}
 	if on {
 		attrs = append(attrs, "checked", "checked")
@@ -172,6 +181,96 @@ func readoutText(v float64, param string) string {
 		return fmt.Sprintf("%.0f", v)
 	}
 	return fmt.Sprintf("%.1f", v)
+}
+
+// valueText is a control's aria-valuetext: the readout plus its unit, and
+// pan spelled out, so a screen reader says "1.2k Hz" or "left 45" rather
+// than a bare number (or, for a log slider, its 0..1000 position). unit, when
+// given (module params declare one), replaces the unit inferred from the
+// name. app.js mirrors this in fmtValueText; change both together.
+func valueText(v float64, param, unit string) string {
+	ro := readoutText(v, param)
+	if unit != "" {
+		return ro + " " + unit
+	}
+	switch paramKind(param) {
+	case "pan":
+		switch ro[0] {
+		case 'C':
+			return "center"
+		case 'L':
+			return "left " + ro[1:]
+		default:
+			return "right " + ro[1:]
+		}
+	case "freq":
+		return ro + " Hz"
+	case "gain":
+		return ro + " dB"
+	case "ms":
+		return ro + " ms"
+	}
+	switch lastSegment(param) {
+	case "threshold", "level", "hysteresis", "knee":
+		return ro + " dB"
+	}
+	return ro
+}
+
+// ariaName builds a control's accessible name from where it sits and what
+// it sets: "Channel 3 EQ mid frequency", "Group 2 fader", "Channel 1 gate".
+// Names spell out what the legends abbreviate; a toggle (*.enabled) is named
+// by its section alone, the way a console labels a section's on key.
+func ariaName(target string, id int, param, label string) string {
+	who := ""
+	switch target {
+	case "ch":
+		who = "Channel " + strconv.Itoa(id)
+	case "grp":
+		who = "Group " + strconv.Itoa(id)
+	case "master":
+		who = "Master"
+	case "src":
+		who = "Channel " + strconv.Itoa(id) + " source"
+	}
+	if param == "gain" {
+		return who + " fader"
+	}
+	section, word := "", lastSegment(param)
+	if i := strings.Index(param, "."); i >= 0 {
+		section = ariaSections[param[:i]]
+	}
+	if word == "enabled" {
+		return strings.TrimSpace(who + " " + section)
+	}
+	if w, ok := ariaWords[label]; ok {
+		word = w
+	} else if label != "" {
+		word = strings.ToLower(label)
+	}
+	return strings.Join(strings.Fields(who+" "+section+" "+word), " ")
+}
+
+// ariaSections names a param's section (the prefix before the dot).
+var ariaSections = map[string]string{
+	"gate": "gate", "hpf": "high-pass filter", "lpf": "low-pass filter",
+	"eq1": "EQ low", "eq2": "EQ mid", "eq3": "EQ high",
+	"comp": "compressor", "reverb": "reverb",
+	"osc": "oscillator", "synth": "synth", "sfont": "SoundFont", "midi": "MIDI song",
+}
+
+// ariaWords expands the strip's abbreviated legends.
+var ariaWords = map[string]string{
+	"Frq": "frequency", "Freq": "frequency", "Lvl": "level", "Thresh": "threshold",
+	"Hyst": "hysteresis", "Atk": "attack", "Rel": "release", "PreDly": "pre-delay",
+}
+
+// lastSegment is the part of a param name after its last dot.
+func lastSegment(param string) string {
+	if i := strings.LastIndex(param, "."); i >= 0 {
+		return param[i+1:]
+	}
+	return param
 }
 
 // paramKind buckets a parameter name into a readout format. Split out so the

@@ -125,10 +125,9 @@ func (cs ChannelStrip) Render(b *element.Builder) (x any) {
 		),
 
 		b.Wrap(func() {
-			attrs := []string{"data-target", "ch", "data-id", strconv.Itoa(id), "data-param", "mute"}
-			if ch.Mute.Load() {
-				attrs = append(attrs, "data-on", "1")
-			}
+			attrs := []string{"data-target", "ch", "data-id", strconv.Itoa(id), "data-param", "mute",
+				"aria-label", "Mute channel " + strconv.Itoa(id)}
+			attrs = append(attrs, pressedAttrs(ch.Mute.Load())...)
 			b.ButtonClass("mute-btn", attrs...).T("MUTE")
 		}),
 
@@ -358,7 +357,7 @@ func (cs ChannelStrip) renderModules(b *element.Builder) (x any) {
 							if spec.Scale == module.ScaleLog {
 								scale = "log"
 							}
-							modSlider(b, ch.ID, idx, mids[idx], spec, m.GetParam(spec.ID), scale)
+							modSlider(b, ch.ID, m.Name(), idx, mids[idx], spec, m.GetParam(spec.ID), scale)
 						}
 					}),
 				)
@@ -389,7 +388,7 @@ func fmtClock(sec float64) string {
 }
 
 // modSlider is like slider but addresses a module instance parameter.
-func modSlider(b *element.Builder, chID, modIdx int, mid uint64, spec module.ParamSpec, value float64, scale string) (x any) {
+func modSlider(b *element.Builder, chID int, modName string, modIdx int, mid uint64, spec module.ParamSpec, value float64, scale string) (x any) {
 	attrs := []string{
 		"type", "range",
 		"data-target", "mod",
@@ -397,6 +396,13 @@ func modSlider(b *element.Builder, chID, modIdx int, mid uint64, spec module.Par
 		"data-idx", strconv.Itoa(modIdx),
 		"data-mid", strconv.FormatUint(mid, 10),
 		"data-param", esc(spec.ID),
+		// N-044: named by channel, module and param; spoken with the
+		// module's declared unit (data-unit lets app.js keep it on update).
+		"aria-label", esc("Channel " + strconv.Itoa(chID) + " " + modName + " " + spec.Name),
+		"aria-valuetext", esc(valueText(value, spec.ID, spec.Unit)),
+	}
+	if spec.Unit != "" {
+		attrs = append(attrs, "data-unit", esc(spec.Unit))
 	}
 	if scale == "log" {
 		pos := logPos(value, spec.Min, spec.Max)

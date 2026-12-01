@@ -23,10 +23,9 @@ func (gs GroupStrip) Render(b *element.Builder) (x any) {
 			b.DivClass("strip-name").T(esc(g.Name())),
 		),
 		b.Wrap(func() {
-			attrs := []string{"data-target", "grp", "data-id", id, "data-param", "mute"}
-			if g.Mute.Load() {
-				attrs = append(attrs, "data-on", "1")
-			}
+			attrs := []string{"data-target", "grp", "data-id", id, "data-param", "mute",
+				"aria-label", "Mute group " + id}
+			attrs = append(attrs, pressedAttrs(g.Mute.Load())...)
 			b.ButtonClass("mute-btn", attrs...).T("MUTE")
 		}),
 		faderDeck(b, "grp", id, g.GainDB.Get(), "grp-"+id),

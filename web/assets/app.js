@@ -182,10 +182,52 @@
 
   function updateReadout(el, value) {
     setFill(el);
+    // The spoken value moves with the visible one (N-044): a log slider's
+    // raw value is 0..1000, which means nothing read aloud.
+    el.setAttribute("aria-valuetext", fmtValueText(value, el.dataset.param, el.dataset.unit));
     var wrap = el.closest(".ctl") || el.closest(".fader-wrap");
     if (!wrap) return;
     var ro = wrap.querySelector(".readout");
     if (ro) ro.textContent = fmtParam(value, el.dataset.param);
+  }
+
+  // fmtValueText mirrors valueText in web/ui/controls.go: the readout plus
+  // its unit, pan spelled out. A module param's declared unit (data-unit)
+  // wins over the inferred one. Change both together.
+  function fmtValueText(v, param, unit) {
+    var ro = fmtParam(v, param);
+    if (unit) return ro + " " + unit;
+    var name = String(param || "");
+    var dot = name.lastIndexOf(".");
+    if (dot >= 0) name = name.slice(dot + 1);
+    switch (name) {
+      case "pan":
+        if (ro === "C") return "center";
+        return (ro[0] === "L" ? "left " : "right ") + ro.slice(1);
+      case "freq":
+        return ro + " Hz";
+      case "gain":
+      case "makeup":
+        return ro + " dB";
+      case "attack":
+      case "release":
+      case "hold":
+      case "predelay":
+        return ro + " ms";
+      case "threshold":
+      case "level":
+      case "hysteresis":
+      case "knee":
+        return ro + " dB";
+    }
+    return ro;
+  }
+
+  // setPressed sets a latching key's state: data-on for the lamp, and
+  // aria-pressed so assistive tech hears a toggle and its state (N-044).
+  function setPressed(el, on) {
+    el.dataset.on = on ? "1" : "0";
+    el.setAttribute("aria-pressed", on ? "true" : "false");
   }
 
   // ---- parameter dispatch --------------------------------------------------
@@ -295,14 +337,14 @@
 
     if (el.classList.contains("mute-btn")) {
       var on = el.dataset.on === "1" ? 0 : 1;
-      el.dataset.on = String(on);
+      setPressed(el, on);
       var t = el.dataset.target, id = el.dataset.id;
       var url = t === "ch" ? "/api/channel/" + id + "/param" : "/api/group/" + id + "/param";
       markSent(ctlKey(t, id, "", "mute"));
       // Optimistic, so the key answers at once; rolled back if the server
       // refuses, so the button never shows a mute the console doesn't have.
       post(url, { name: "mute", value: on }).then(function (r) {
-        if (!r.ok) el.dataset.on = String(1 - on);
+        if (!r.ok) setPressed(el, !on);
       });
       return;
     }
@@ -318,13 +360,13 @@
       if (el.dataset.on === "1") {
         post("/api/record/stop").then(function (r) {
           if (!r.ok) return;
-          el.dataset.on = "0";
+          setPressed(el, false);
           return r.json().then(reportTake);
         });
       } else if (e.shiftKey) {
         // Shift-click bypasses the count-in — instant record, e.g. to
         // capture something already playing.
-        post("/api/record/start").then(function (r) { if (r.ok) el.dataset.on = "1"; });
+        post("/api/record/start").then(function (r) { if (r.ok) setPressed(el, true); });
       } else {
         var recTimeEl = document.getElementById("rec-time");
         var beats = metroBeatsPerBar();
@@ -342,7 +384,7 @@
         }
         recCountTimers.push(setTimeout(function () {
           recCountTimers = [];
-          post("/api/record/start").then(function (r) { if (r.ok) el.dataset.on = "1"; });
+          post("/api/record/start").then(function (r) { if (r.ok) setPressed(el, true); });
         }, beats * iv));
       }
       return;
@@ -797,11 +839,25 @@
       return false;
     }
 
+    // spaceActivates: is focus on a control that Space presses? Space is the
+    // keyboard's activate key for buttons, checkboxes and <summary>; taking
+    // it for the pedal there left keyboard users unable to press MUTE, REC
+    // or a section's on key (N-044). Letters still play the piano from those
+    // controls, and Space still pedals from sliders, the page, and keys.
+    var SPACE_INPUT_TYPES = { checkbox: 1, radio: 1, button: 1, submit: 1, reset: 1 };
+    function spaceActivates(t) {
+      if (!t || !t.tagName) return false;
+      if (t.tagName === "BUTTON" || t.tagName === "SUMMARY") return true;
+      if (t.tagName === "INPUT") return !!SPACE_INPUT_TYPES[(t.type || "").toLowerCase()];
+      return t.getAttribute && t.getAttribute("role") === "button";
+    }
+
     document.addEventListener("keydown", function (e) {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e)) return;
       var k = e.key.toLowerCase();
       if (k === " ") {
-        // preventDefault stops page scroll and re-clicking a focused button.
+        if (spaceActivates(e.target)) return; // let Space press the control
+        // preventDefault stops page scroll.
         e.preventDefault();
         return pedalSet(true);
       }
@@ -1331,7 +1387,7 @@
 
   function metroStart() {
     metroOn = true;
-    metroBtn.dataset.on = "1";
+    setPressed(metroBtn, true);
     metroBeat = 0; // always restart on the accent
     metroNext = performance.now();
     metroTick();
@@ -1339,7 +1395,7 @@
 
   function metroStop() {
     metroOn = false;
-    metroBtn.dataset.on = "0";
+    setPressed(metroBtn, false);
     clearTimeout(metroTimer);
   }
 
@@ -2018,7 +2074,7 @@
     var el;
     if (c.p === "mute" && (c.t === "ch" || c.t === "grp")) {
       el = document.querySelector('.mute-btn[data-target="' + c.t + '"][data-id="' + id + '"]');
-      if (el) el.dataset.on = c.v >= 0.5 ? "1" : "0";
+      if (el) setPressed(el, c.v >= 0.5);
       return;
     }
     if (c.t === "ch" && c.p === "group") {
@@ -2114,7 +2170,7 @@
 
     var recBtn = document.getElementById("rec-btn");
     var recTime = document.getElementById("rec-time");
-    if (recBtn) recBtn.dataset.on = d.recording ? "1" : "0";
+    if (recBtn && (recBtn.dataset.on === "1") !== d.recording) setPressed(recBtn, d.recording);
     // While a count-in is pending the readout shows "in N…"; the broadcast
     // (which still says not-recording) must not blank it between beats.
     if (recTime && !recCountTimers.length) {

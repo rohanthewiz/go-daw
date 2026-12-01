@@ -40,6 +40,9 @@ func faderDeck(b *element.Builder, target, id string, gainDB float64, meterKey s
 			b.SpanClass("readout fader-readout").T(readoutText(gainDB, "gain")),
 			b.InputClass("fader", "type", "range",
 				"data-target", target, "data-id", id, "data-param", "gain",
+				// Accessible name and spoken value (N-044); see ariaName.
+				"aria-label", faderName(target, id),
+				"aria-valuetext", valueText(gainDB, "gain", ""),
 				"min", fmtF(faderMinDB), "max", fmtF(faderMaxDB), "step", "0.1",
 				"value", fmt.Sprintf("%.1f", gainDB),
 				"style", fillStyle(gainDB, faderMinDB, faderMaxDB),
@@ -80,4 +83,26 @@ func meterHTML(b *element.Builder, key string) (x any) {
 		b.DivClass("meter-peak").R(),
 	)
 	return
+}
+
+// faderName is a fader's accessible name: "Channel 3 fader", "Group 1
+// fader", "Master fader" (N-044).
+func faderName(target, id string) string {
+	switch target {
+	case "ch":
+		return "Channel " + id + " fader"
+	case "grp":
+		return "Group " + id + " fader"
+	}
+	return "Master fader"
+}
+
+// pressedAttrs renders a latching key's state: data-on drives the lamp
+// styling, aria-pressed tells assistive tech it is a toggle and which way it
+// is set (N-044). app.js keeps both in step through setPressed.
+func pressedAttrs(on bool) []string {
+	if on {
+		return []string{"data-on", "1", "aria-pressed", "true"}
+	}
+	return []string{"aria-pressed", "false"}
 }

@@ -202,6 +202,65 @@ select
   border-radius 3px
   padding 5px 8px
 
+// Top-bar master meter (N-030): two thin horizontal LED rows, L over R, on
+// the same grey bezel and green→amber→red scale as the strip meters (sized
+// to the full track so a dB is always the same colour), with a clip lamp at
+// the 0 dBFS end that latches with the master strip's.
+.top-meter
+  position relative
+  display flex
+  flex-direction column
+  justify-content center
+  gap 2px
+  width 110px
+  height 18px
+  padding 2px 10px 2px 3px
+  background vuBg
+  border 1px solid #000
+  border-radius 2px
+  box-shadow inset 0 0 4px rgba(0, 0, 0, 0.6), 0 0 0 2px #101115
+  cursor pointer
+  .tm-row
+    position relative
+    height 5px
+    background #101115
+    overflow hidden
+  .tm-rms
+    position absolute
+    top 0
+    bottom 0
+    left 0
+    width 0
+    background linear-gradient(to right, #00a63c 0%, #29c95a 45%, #d8d13a 72%, #e8a33a 86%, #e83b45 100%)
+    background-size 97px 100%
+  .tm-peak
+    position absolute
+    top 0
+    bottom 0
+    left 0
+    width 2px
+    background #fff
+  .tm-clip
+    position absolute
+    top 3px
+    right 3px
+    bottom 3px
+    width 4px
+    background #3a1418
+  &[data-clip="1"] .tm-clip
+    background #e83b45
+    box-shadow 0 0 6px rgba(232, 59, 69, 0.9)
+
+.top-clock
+  font 600 12px/1 mono
+  font-variant-numeric tabular-nums
+  color led
+  background linear-gradient(to bottom, #050608, #0b0d10)
+  border 1px solid #000
+  border-radius 3px
+  padding 4px 6px
+  text-shadow 0 0 6px rgba(0, 255, 255, 0.45)
+
 // Status lamp: unlit grey until the meter stream is up, then a lit green LED.
 .conn-dot
   color #33363c
@@ -772,6 +831,33 @@ input.fader::-moz-range-thumb
   height 2px
   background #fff
   box-shadow 0 0 4px rgba(255, 255, 255, 0.6)
+
+// Clip LED (N-029): the meter's top segment, dark until the strip reaches
+// full scale, then latched lit (#E83B45, the meters' own top red) until
+// clicked. Sits under the ::after segment grid, which takes no pointer
+// events, so the grid draws over it like the other LEDs and clicks reach it.
+.meter .clip-led
+  position absolute
+  top 0
+  left 0
+  right 0
+  height 6px
+  min-width 0
+  padding 0
+  border none
+  border-radius 0
+  background #3a1418
+  box-shadow none
+  cursor pointer
+  &:hover
+    background #5a1f25
+  &:focus-visible
+    outline 1px solid led
+    outline-offset -1px
+
+.meter[data-clip="1"] .clip-led
+  background #e83b45
+  box-shadow 0 0 6px rgba(232, 59, 69, 0.9)
 
 .meter::after
   content ""

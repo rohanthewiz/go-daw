@@ -84,15 +84,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   "Skip to section" jump in the tour balloon head (dots jump by position, not
   by name).
 
-- **N-029** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · value low
-  Latching clip indicator on the meters (solid `#E83B45` cap). Premise partly
-  off: the meter publishes a *decaying* peak (`mixer/meter.go`, ~0.92/block),
-  not a latched over, so it needs a latch, either in the meter or client-side
-  on peak ≥ 0 dBFS.
-
-- **N-030** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · value low
-  Master meter + clock in the top bar, Ui24R TOPNAV style.
-
 - **N-031** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · value low
   Let plugin modules declare their own `--fam` family colour. Contingent on a
   plugin wanting one.
@@ -223,6 +214,20 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-030** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-BATCH6
+  Sticky transport bar gains a two-row (L/R) master meter on the strip
+  meters' scale, with a clip lamp latched with the master's, and an HH:MM
+  clock re-armed on the minute. Headless: rows paint from injected master
+  levels, the lamp clears with the master LED, the clock shows local time.
+- **N-029** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-BATCH6
+  Latched in the meter, as the item's premise note said: `Meter` counts
+  blocks at full scale (`Clips()`, judged before the peak's decay merge),
+  meter frames carry `clips`/`grpClips`/`masterClips`, and app.js latches
+  a meter's new clip LED (its top segment, a button: click or Enter clears;
+  clicking the meter clears too) when a count grows past the first frame's
+  baseline. `TestMeterCountsClips`; headless with injected frames
+  (`shot.mjs --fake-sse`): baseline no latch, growth latches, no-growth
+  stays, clearing one leaves the others.
 - **N-054** · raised `2026-1201-1152-n045-n052-n044-n054-dsp-rate-denormals-a11y-sliders` · closed 2026-12-01, 2026-1201-1152-n045-n052-n044-n054-dsp-rate-denormals-a11y-sliders
   Log sliders render their exact fractional position (`logPos` returns
   float64; `logAttrs` with `step="any"`), module linear sliders use

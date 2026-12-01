@@ -213,6 +213,12 @@ func (srv *Server) meterLoop() {
 			// Gen is the count of control changes pushed so far (push.go);
 			// a tab compares it with the last "ctl"/"stale" gen it saw.
 			Gen uint64 `json:"gen"`
+			// Clip counts (N-029): blocks each meter saw at full scale,
+			// cumulative, aligned with Ch/Grp. A tab latches a meter's
+			// clip LED when its count grows. Omitted until anything clips.
+			Clips       []uint64 `json:"clips,omitempty"`
+			GrpClips    []uint64 `json:"grpClips,omitempty"`
+			MasterClips uint64   `json:"masterClips,omitempty"`
 		}{}
 
 		if anyFaults {
@@ -240,6 +246,9 @@ func (srv *Server) meterLoop() {
 			payload.Grp = append(payload.Grp, levels(g.Meter.Levels()))
 		}
 		payload.Master = levels(con.Master.Meter.Levels())
+		payload.Clips = clipCounts(len(con.Channels), func(i int) uint64 { return con.Channels[i].Meter.Clips() })
+		payload.GrpClips = clipCounts(len(con.Groups), func(i int) uint64 { return con.Groups[i].Meter.Clips() })
+		payload.MasterClips = con.Master.Meter.Clips()
 
 		if rec := srv.engine.Recorder(); rec != nil {
 			payload.Recording = true
@@ -257,4 +266,19 @@ func (srv *Server) meterLoop() {
 		srv.hub.BroadcastAny("meters", payload)
 		srv.pushMu.Unlock()
 	}
+}
+
+// clipCounts collects n meters' clip counts, or nil when none has clipped,
+// so a clean console's frames don't carry a row of zeros.
+func clipCounts(n int, clips func(i int) uint64) []uint64 {
+	out := make([]uint64, n)
+	anyClip := false
+	for i := range out {
+		out[i] = clips(i)
+		anyClip = anyClip || out[i] > 0
+	}
+	if !anyClip {
+		return nil
+	}
+	return out
 }

@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/rohanthewiz/element"
 )
@@ -77,12 +78,33 @@ func faderScale(b *element.Builder) (x any) {
 // "master"): an RMS fill bar plus a peak tick, both driven by SSE. The LED
 // segmentation is a mask in the stylesheet rather than markup, so the paint
 // path stays a single style.height write per frame.
+//
+// The clip LED (N-029) is the meter's top segment: dark until the strip
+// reaches full scale, then lit red until someone clears it. It latches in
+// the browser from the clip count each SSE frame carries, because the
+// decaying peak can't show a short over. It is a button so the latch can be
+// cleared from the keyboard; clicking anywhere on the meter clears it too.
 func meterHTML(b *element.Builder, key string) (x any) {
 	b.DivClass("meter", "data-meter", key).R(
 		b.DivClass("meter-rms").R(),
 		b.DivClass("meter-peak").R(),
+		b.ButtonClass("clip-led", "type", "button", "data-meter", key,
+			"title", "Clip: lights at 0 dBFS and stays lit until clicked",
+			"aria-label", "Clear clip indicator, "+meterName(key)).R(),
 	)
 	return
+}
+
+// meterName turns a meter key into words for the clip LED's label:
+// "ch-3" → "channel 3", "grp-1" → "group 1", "master" → "master".
+func meterName(key string) string {
+	switch {
+	case strings.HasPrefix(key, "ch-"):
+		return "channel " + key[3:]
+	case strings.HasPrefix(key, "grp-"):
+		return "group " + key[4:]
+	}
+	return key
 }
 
 // faderName is a fader's accessible name: "Channel 3 fader", "Group 1

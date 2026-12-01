@@ -627,3 +627,36 @@ func TestSceneRoundTripZeroDBLevel(t *testing.T) {
 		}
 	}
 }
+
+// TestMeterCountsClips (N-029): a block that reaches full scale counts
+// once (on either side), quieter blocks and the decaying peak of an old
+// over don't count, so a reader latching on growth sees exactly the overs.
+func TestMeterCountsClips(t *testing.T) {
+	var m Meter
+	quiet := make([]float32, 256)
+	loud := make([]float32, 256)
+	for i := range quiet {
+		quiet[i] = 0.5
+	}
+	copy(loud, quiet)
+	loud[100] = -1.2 // one over, on the left only
+
+	m.StoreBlock(quiet, quiet)
+	if m.Clips() != 0 {
+		t.Fatalf("clips = %d after a -6 dB block", m.Clips())
+	}
+	m.StoreBlock(loud, quiet)
+	if m.Clips() != 1 {
+		t.Fatalf("clips = %d after one over, want 1", m.Clips())
+	}
+	for range 5 { // the published peak decays from 1.2; that is not a new over
+		m.StoreBlock(quiet, quiet)
+	}
+	if m.Clips() != 1 {
+		t.Fatalf("clips = %d after quiet blocks, want still 1", m.Clips())
+	}
+	m.StoreBlock(quiet, loud)
+	if m.Clips() != 2 {
+		t.Fatalf("clips = %d after an over on the right, want 2", m.Clips())
+	}
+}

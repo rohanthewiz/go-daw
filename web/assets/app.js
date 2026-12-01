@@ -2147,8 +2147,79 @@
     }, function () { /* the next change retries; a list is not worth a toast */ });
   }
 
+  // ---- clip latches (N-029) and the top-bar master meter (N-030) ----
+
+  // clipSeen holds each meter's clip count as last seen. Counts come from
+  // the server (blocks at full scale, cumulative): the peak in the frame
+  // decays too fast to show a short over by the time a frame is built. The
+  // first frame is a baseline, so a fresh tab doesn't light for clips from
+  // before it opened; after that any growth latches, including growth while
+  // the tab was hidden. A count that went down means the server restarted:
+  // anything nonzero then is new.
+  var clipSeen = null;
+  function latchClips(d) {
+    var counts = { master: d.masterClips || 0 };
+    (d.ch || []).forEach(function (_, i) { counts["ch-" + (i + 1)] = d.clips ? d.clips[i] : 0; });
+    (d.grp || []).forEach(function (_, i) { counts["grp-" + (i + 1)] = d.grpClips ? d.grpClips[i] : 0; });
+    if (!clipSeen) { clipSeen = counts; return; }
+    Object.keys(counts).forEach(function (k) {
+      var c = counts[k], seen = clipSeen[k] || 0;
+      if (c > seen || (c < seen && c > 0)) setClip(k, true);
+      clipSeen[k] = c;
+    });
+  }
+
+  // setClip lights or clears one meter's clip LED; the master's also drives
+  // the lamp on the top-bar meter, so clearing either clears both.
+  function setClip(key, on) {
+    var v = on ? "1" : "0";
+    var m = document.querySelector('.meter[data-meter="' + key + '"]');
+    if (m) m.dataset.clip = v;
+    if (key === "master" && topMeter) topMeter.dataset.clip = v;
+  }
+
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    if (!t.closest) return;
+    var m = t.closest(".meter[data-meter]");
+    if (m) return setClip(m.dataset.meter, false);
+    if (t.closest(".top-meter")) setClip("master", false);
+  });
+
+  // Top-bar master meter: L and R rows painted from the same frame as the
+  // master strip, with the same dB mapping (levelPct) and the same
+  // quantize-and-skip write rule as paintMeter.
+  var topMeter = document.querySelector(".top-meter");
+  var topRows = topMeter ? ["l", "r"].map(function (side) {
+    var row = topMeter.querySelector('.tm-row[data-side="' + side + '"]');
+    return { rms: row.querySelector(".tm-rms"), peak: row.querySelector(".tm-peak"), r: -1, p: -1 };
+  }) : [];
+  function paintTopMeter(master) {
+    if (!topRows.length || !master) return;
+    [[master.pl, master.rl], [master.pr, master.rr]].forEach(function (lv, i) {
+      var row = topRows[i];
+      var r = Math.round(levelPct(lv[1]) * 2) / 2, p = Math.round(levelPct(lv[0]) * 2) / 2;
+      if (r !== row.r) { row.rms.style.width = r + "%"; row.r = r; }
+      if (p !== row.p) { row.peak.style.left = "calc(" + p + "% - 2px)"; row.p = p; }
+    });
+  }
+
+  // Wall clock in the top bar, HH:MM, re-armed for the next minute boundary
+  // rather than polled: one timer a minute, always on the minute.
+  var topClock = document.getElementById("top-clock");
+  function tickClock() {
+    var now = new Date();
+    var hh = String(now.getHours()).padStart(2, "0"), mm = String(now.getMinutes()).padStart(2, "0");
+    topClock.textContent = hh + ":" + mm;
+    topClock.setAttribute("datetime", hh + ":" + mm);
+    setTimeout(tickClock, 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 20);
+  }
+  if (topClock) tickClock();
+
   function onMeters(d) {
     checkGen(d.gen);
+    latchClips(d);
+    paintTopMeter(d.master);
 
     (d.faults || []).forEach(function (n, i) { markFault(i + 1, n); });
     if (d.masterFaults && faultSeen.master !== d.masterFaults) {

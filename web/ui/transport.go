@@ -87,6 +87,24 @@ func (t TransportBar) Render(b *element.Builder) (x any) {
 				b.SpanClass("badge warn").T("playback-only")
 			}
 		}),
+		// Master meter and clock (N-030), the Ui24R TOPNAV pair: the
+		// transport bar is sticky, so the mix level and the time stay in
+		// view while the strips scroll. The meter repeats the master
+		// strip's levels (L and R rows from the same SSE frame) and its clip
+		// latch; it is decorative to assistive tech, which has the master
+		// strip's own meter and fader. The clock is filled by app.js.
+		b.DivClass("top-meter", "data-meter", "top-master", "title", "Master level (L / R)", "aria-hidden", "true").R(
+			b.Wrap(func() {
+				for _, side := range []string{"l", "r"} {
+					b.DivClass("tm-row", "data-side", side).R(
+						b.DivClass("tm-rms").R(),
+						b.DivClass("tm-peak").R(),
+					)
+				}
+			}),
+			b.DivClass("tm-clip").R(),
+		),
+		b.Time("class", "top-clock", "id", "top-clock", "title", "Local time").R(),
 		b.SpanClass("conn-dot", "id", "conn-dot", "title", "meter stream").T("●"),
 	)
 	return

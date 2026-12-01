@@ -18,13 +18,22 @@
 //	              [--width 1440] [--height 900] [--full] [--wait 800]
 //	              [--eval 'js expression'] ... [--js file.js] [--no-shot]
 //	              [--key ArrowRight] ... [--after 'js expression'] ...
+//	              [--preload 'js'] [--fake-sse]
 //
 // --eval / --js run in order after the settle delay; each may return a
 // promise (it's awaited) and each result is printed to stdout as one JSON
 // line, so a check can assert on page state. --key then sends real key
 // presses (CDP Input events, which do what synthetic KeyboardEvents can't:
 // move a focused slider, press a focused button) to whatever has focus, and
-// --after scripts run last to read the result. A script may window.open("/")
+// --after scripts run last to read the result.
+//
+// --preload runs a script in the page before any of its own (CDP
+// addScriptToEvaluateOnNewDocument). --fake-sse is a canned preload that
+// wraps EventSource so a check can feed the page server events the
+// UI-only server can't produce (meter levels, clips, faults, recording).
+// The real stream is replaced, not joined (see FAKE_SSE):
+//
+//	window.__sse({type: "meters", data: {...}})   // to every open stream A script may window.open("/")
 // more tabs (popups are allowed) and drive them through the returned window
 // objects, which is how multi-tab behavior (SSE pushes) gets checked. Uncaught page exceptions and
 // console.error lines are printed to stderr, and an uncaught exception makes
@@ -38,7 +47,28 @@ const CHROME = process.env.CHROME ||
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 // ---- args ----
-const opts = { url: "", out: "", width: 1440, height: 900, full: false, wait: 800, shot: true, scripts: [], keys: [], after: [] };
+const opts = { url: "", out: "", width: 1440, height: 900, full: false, wait: 800, shot: true, scripts: [], keys: [], after: [], preload: [] };
+
+// FAKE_SSE replaces EventSource with a stand-in that never connects: the
+// page sees an open stream that only ever carries what the check sends, so
+// the real (silent) meter frames can't repaint over injected levels. Server
+// pushes (ctl, stale) don't arrive with it on; use a real stream for those.
+const FAKE_SSE = `(() => {
+  const open = [];
+  window.EventSource = function (url) {
+    const es = { url, readyState: 1, onopen: null, onmessage: null, onerror: null,
+      close() { this.readyState = 2; }, addEventListener() {} };
+    open.push(es);
+    setTimeout(() => es.onopen && es.onopen({}), 0);
+    return es;
+  };
+  window.__sse = (msg) => {
+    const data = JSON.stringify(msg);
+    const live = open.filter((es) => es.readyState !== 2 && es.onmessage);
+    live.forEach((es) => es.onmessage({ data }));
+    return live.length;
+  };
+})();`;
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -58,6 +88,8 @@ for (let i = 0; i < argv.length; i++) {
     case "--js": opts.scripts.push(readFileSync(next(), "utf8")); break;
     case "--key": opts.keys.push(next()); break;
     case "--after": opts.after.push(next()); break;
+    case "--preload": opts.preload.push(next()); break;
+    case "--fake-sse": opts.preload.push(FAKE_SSE); break;
     default: die(`unknown argument ${a}`);
   }
 }
@@ -159,6 +191,9 @@ try {
 
   await page("Page.enable");
   await page("Runtime.enable");
+  for (const source of opts.preload) {
+    await page("Page.addScriptToEvaluateOnNewDocument", { source });
+  }
   await page("Emulation.setDeviceMetricsOverride", {
     width: opts.width, height: opts.height, deviceScaleFactor: 1, mobile: false,
   });

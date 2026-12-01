@@ -40,3 +40,54 @@ func SetModuleParam(m module.AudioModule, id string, value float64) error {
 	}
 	return serr.New("unknown module parameter", "module", m.Name(), "param", id)
 }
+
+// SetModuleDefaults puts a newly created module at its declared defaults,
+// except for params it shares with an instance already in the console.
+// Control plane; call it after Init and before the module joins a chain.
+//
+// A module type may keep a param in package-level state that every
+// instance reads: cross_fader's linked position is one variable in one .so.
+// Writing the default through a new instance moves every existing instance
+// with it, so adding a second cross_fader mid-fade used to snap the whole
+// crossfade back to side A. The module contract has no "shared" flag (adding
+// one would change the API every plugin build must match), so sharing is
+// inferred: a param the fresh instance already reads with exactly the value
+// an existing instance of its type reads is left alone.
+//
+//	fresh instance reads   same as an existing one?   action
+//	───────────────────    ────────────────────────   ──────────────────────
+//	shared position 0.7    yes (same variable)         keep: fade undisturbed
+//	own "side" 0           no (existing is at 1)       set default
+//	own "depth" 1          yes, by coincidence         keep the constructor's
+//	                                                   value; it equals a live
+//	                                                   instance's, a fine start
+//
+// With no existing instance every param is set to its default, as before.
+func (c *Console) SetModuleDefaults(m module.AudioModule) {
+	var existing []module.AudioModule
+	for _, ch := range c.Channels {
+		for _, e := range ch.Modules() {
+			if e.Name() == m.Name() {
+				existing = append(existing, e)
+			}
+		}
+	}
+	for _, spec := range m.Params() {
+		if readsLikeExisting(m, existing, spec.ID) {
+			continue
+		}
+		m.SetParam(spec.ID, spec.Default)
+	}
+}
+
+// readsLikeExisting reports whether any existing instance reads param id
+// exactly as m does.
+func readsLikeExisting(m module.AudioModule, existing []module.AudioModule, id string) bool {
+	v := m.GetParam(id)
+	for _, e := range existing {
+		if e.GetParam(id) == v {
+			return true
+		}
+	}
+	return false
+}

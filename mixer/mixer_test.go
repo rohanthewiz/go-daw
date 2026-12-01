@@ -418,3 +418,73 @@ func TestSetModuleParamClampsToSpec(t *testing.T) {
 		t.Fatal("NaN accepted")
 	}
 }
+
+// linkedPos is the package-level param every linkedFake instance shares,
+// the way cross_fader's position lives in its .so.
+var linkedPos float64
+
+// linkedFake has one shared param ("pos", default 0) and one of its own
+// ("side", default 0.25, which the constructor deliberately does not set).
+type linkedFake struct{ side float64 }
+
+func (f *linkedFake) Name() string            { return "linked_fake" }
+func (f *linkedFake) Init(float64, int) error { return nil }
+func (f *linkedFake) Process(l, r []float32)  {}
+func (f *linkedFake) GetParam(id string) float64 {
+	if id == "pos" {
+		return linkedPos
+	}
+	return f.side
+}
+func (f *linkedFake) SetParam(id string, v float64) {
+	if id == "pos" {
+		linkedPos = v
+	} else {
+		f.side = v
+	}
+}
+func (f *linkedFake) Params() []module.ParamSpec {
+	return []module.ParamSpec{
+		{ID: "pos", Min: 0, Max: 1, Default: 0},
+		{ID: "side", Min: 0, Max: 1, Default: 0.25},
+	}
+}
+
+// TestSetModuleDefaultsKeepsSharedParams (N-053): adding a second instance
+// of a module type with a shared param must not reset it, while its own
+// params still get their defaults. The first instance gets every default.
+func TestSetModuleDefaultsKeepsSharedParams(t *testing.T) {
+	linkedPos = 0.9 // left over from an instance removed earlier
+	c := NewConsole(2, 0, testRate, testBlock)
+
+	first := &linkedFake{}
+	c.SetModuleDefaults(first)
+	if linkedPos != 0 || first.side != 0.25 {
+		t.Fatalf("first instance: pos=%v side=%v, want every default (0, 0.25)", linkedPos, first.side)
+	}
+	c.Channels[0].AddModule(first)
+
+	// Mid-fade: the shared position is at 0.7, the first instance on side B.
+	first.SetParam("pos", 0.7)
+	first.SetParam("side", 1)
+
+	second := &linkedFake{}
+	c.SetModuleDefaults(second)
+	if linkedPos != 0.7 {
+		t.Errorf("shared pos = %v after adding a second instance, want 0.7 (undisturbed)", linkedPos)
+	}
+	if second.side != 0.25 {
+		t.Errorf("second instance side = %v, want its default 0.25", second.side)
+	}
+	if first.side != 1 {
+		t.Errorf("first instance side = %v, want 1 (untouched)", first.side)
+	}
+
+	// A module type nobody else uses still gets all its defaults.
+	other := &fakeModule{}
+	other.Init(testRate, testBlock)
+	c.SetModuleDefaults(other)
+	if other.params["depth"] != 0.5 {
+		t.Errorf("unshared module depth = %v, want default 0.5", other.params["depth"])
+	}
+}

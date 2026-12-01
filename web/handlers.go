@@ -457,9 +457,10 @@ func (srv *Server) moduleAddHandler(ctx rweb.Context) error {
 	if err := m.Init(con.SampleRate, con.MaxBlock); err != nil {
 		return fail(ctx, serr.Wrap(err, "module", req.Name), 500)
 	}
-	for _, spec := range m.Params() {
-		m.SetParam(spec.ID, spec.Default)
-	}
+	// Defaults for everything the new instance doesn't share with one
+	// already in the console (cross_fader's linked position), so adding a
+	// second cross_fader doesn't move the crossfade under the others.
+	con.SetModuleDefaults(m)
 	ch.AddModule(m)
 	srv.pushStale(ctx, staleLayout)
 	return ok(ctx)

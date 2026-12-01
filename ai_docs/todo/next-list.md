@@ -210,19 +210,19 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
-- **N-028** · raised `2026-0808-1332-getting-started-tour` · closed 2026-12-01, 2026-1201-BATCH6
+- **N-028** · raised `2026-0808-1332-getting-started-tour` · closed 2026-12-01, 2026-1201-1158-n029-n030-n028-clip-leds-topbar-meter-tour-sections
   The balloon's gold section label is now a `<select>` styled as that label
   (`field-sizing: content`, gold caret), filled from the loaded steps in
   tour order; picking a section jumps to its first step (skipping a hidden
   target forward, as Next does). Headless: 7 sections listed; Piano,
   Transport and Buses jump to steps 26, 3 and 24 with the right titles, and
   Next continues from there.
-- **N-030** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-BATCH6
+- **N-030** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-1158-n029-n030-n028-clip-leds-topbar-meter-tour-sections
   Sticky transport bar gains a two-row (L/R) master meter on the strip
   meters' scale, with a clip lamp latched with the master's, and an HH:MM
   clock re-armed on the minute. Headless: rows paint from injected master
   levels, the lamp clears with the master LED, the clock shows local time.
-- **N-029** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-BATCH6
+- **N-029** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-1158-n029-n030-n028-clip-leds-topbar-meter-tour-sections
   Latched in the meter, as the item's premise note said: `Meter` counts
   blocks at full scale (`Clips()`, judged before the peak's decay merge),
   meter frames carry `clips`/`grpClips`/`masterClips`, and app.js latches

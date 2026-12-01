@@ -35,7 +35,7 @@ func TestRingPushPopAndOverrun(t *testing.T) {
 		t.Fatalf("overruns = %d, want 1", rb.Overruns())
 	}
 	out := make([]float32, 4)
-	if n := rb.Pop(out); n != 4 || out[0] != 1 || out[3] != 4 {
+	if n, _ := rb.Pop(out); n != 4 || out[0] != 1 || out[3] != 4 {
 		t.Fatalf("pop = %d %v", n, out)
 	}
 	// Wraps around the mask: 2 left + 5 new = 7 ≤ 8.
@@ -43,8 +43,17 @@ func TestRingPushPopAndOverrun(t *testing.T) {
 		t.Fatal("push after pop refused")
 	}
 	out = make([]float32, 16)
-	n := rb.Pop(out)
-	want := []float32{5, 6, 7, 8, 9, 10, 11}
+	// The dropped {7,8,9} left a gap at stream index 6, so the next pops
+	// are 5,6, then 3 samples of silence, then the new samples.
+	n, gap := rb.Pop(out)
+	if n != 2 || gap != 0 || out[0] != 5 || out[1] != 6 {
+		t.Fatalf("pop up to the gap = %d,%d %v, want 5,6 then stop", n, gap, out[:n])
+	}
+	if n, gap = rb.Pop(out); n != 0 || gap != 3 {
+		t.Fatalf("pop at the gap = %d samples, %d silence; want 0, 3", n, gap)
+	}
+	n, _ = rb.Pop(out)
+	want := []float32{7, 8, 9, 10, 11}
 	if n != len(want) {
 		t.Fatalf("pop = %d, want %d", n, len(want))
 	}
@@ -184,5 +193,127 @@ func TestBackToBackTakesNeverOverwrite(t *testing.T) {
 	}
 	if _, data, _ := wavSizes(t, firstPath); data != 512*2 {
 		t.Fatalf("first take was clobbered: data=%d, want %d", data, 512*2)
+	}
+}
+
+// TestRingGapsBecomeSilence (N-041): dropped spans come back from Pop as
+// silence at the point they were dropped. Consecutive drops merge into one
+// gap; a gap still open at the end is the trailing gap; a full marker queue
+// falls back to splicing and says so.
+func TestRingGapsBecomeSilence(t *testing.T) {
+	rb := newF32Ring(8)
+	rb.Push([]float32{1, 2, 3, 4})
+	rb.Push([]float32{0, 0, 0, 0, 0}) // dropped (4+5 > 8): gap opens at index 4
+	rb.Push([]float32{0, 0})          // fits? 4+2 = 6 ≤ 8: accepted, closes the 5-sample gap
+	out := make([]float32, 16)
+	var got []float32
+	for {
+		n, gap := rb.Pop(out)
+		if n == 0 && gap == 0 {
+			break
+		}
+		got = append(got, out[:n]...)
+		for range gap {
+			got = append(got, -1) // mark silence so it's visible in the check
+		}
+	}
+	want := []float32{1, 2, 3, 4, -1, -1, -1, -1, -1, 0, 0}
+	if len(got) != len(want) {
+		t.Fatalf("stream = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("stream = %v, want %v", got, want)
+		}
+	}
+
+	// Two drops in a row at one position merge; nothing closes them.
+	rb.Push(make([]float32, 8)) // fills the ring
+	rb.Push(make([]float32, 3)) // dropped
+	rb.Push(make([]float32, 2)) // dropped, same position
+	if g := rb.TrailingGap(); g != 5 {
+		t.Fatalf("trailing gap = %d, want 5 (3+2 merged)", g)
+	}
+
+	// Marker queue full: the gap is spliced and counted. The consumer never
+	// pops, so no marker is consumed; an empty push is always accepted and
+	// publishes the gap the dropped one just opened.
+	rb = newF32Ring(4)
+	rb.Push(make([]float32, 4)) // full
+	for range gapMarkers + 1 {
+		rb.Push(make([]float32, 1)) // dropped
+		rb.Push(nil)                // accepted: publishes a marker
+	}
+	if rb.Spliced() != 1 {
+		t.Fatalf("spliced = %d, want 1 (the 65th marker had no room)", rb.Spliced())
+	}
+}
+
+// TestRecorderKeepsTimelineThroughDrops (N-041): with a ring far too small
+// for the push rate, blocks drop, and every pushed block must still occupy
+// its own place in the file, as itself or as silence. Which blocks drop
+// depends on scheduling; the timeline must hold either way.
+func TestRecorderKeepsTimelineThroughDrops(t *testing.T) {
+	rec, err := start(t.TempDir(), 48000, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Three bursts, each far bigger than the ring, with pauses that let the
+	// drain (20 ms poll) empty it. Each burst after the first closes the
+	// previous burst's gap, so gaps land mid-take (markers) and at the end
+	// (the trailing gap), not only the latter.
+	const blocks, frames = 60, 128
+	for i := range blocks {
+		if i > 0 && i%20 == 0 {
+			time.Sleep(60 * time.Millisecond)
+		}
+		b := make([]float32, frames*2)
+		for j := range b {
+			b[j] = float32(i+1) / 100 // block i's signature level
+		}
+		rec.Push(b)
+	}
+	path, seconds := rec.Stop()
+	if rec.Err() != nil {
+		t.Fatal(rec.Err())
+	}
+	if rec.Dropped() == 0 {
+		t.Skip("no block dropped on this run; nothing to check")
+	}
+	if want := float64(blocks*frames) / 48000; math.Abs(seconds-want) > 1e-9 {
+		t.Fatalf("seconds = %v, want %v (drops count as silence)", seconds, want)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pcm := raw[wavHeaderSize:]
+	if len(pcm) != blocks*frames*2*2 {
+		t.Fatalf("data = %d bytes, want %d: the file lost or gained samples", len(pcm), blocks*frames*4)
+	}
+	silent := 0
+	for i := range blocks {
+		lvl := int16(float32(i+1) / 100 * 32767)
+		blk := pcm[i*frames*4 : (i+1)*frames*4]
+		first := int16(binary.LittleEndian.Uint16(blk))
+		if first != 0 && first != lvl {
+			t.Fatalf("block %d starts with %d, want %d or silence: blocks shifted", i, first, lvl)
+		}
+		for k := 0; k < len(blk); k += 2 {
+			if int16(binary.LittleEndian.Uint16(blk[k:])) != first {
+				t.Fatalf("block %d is mixed at sample %d: a gap landed mid-block", i, k/2)
+			}
+		}
+		if first == 0 {
+			silent++
+		}
+	}
+	if uint64(silent) != rec.Dropped() {
+		t.Fatalf("%d silent blocks, %d dropped", silent, rec.Dropped())
+	}
+	// A burst's first blocks fit the empty ring, so audio follows silence
+	// somewhere: proof a gap was filled mid-take, not only at the end.
+	if first := int16(binary.LittleEndian.Uint16(pcm[20*frames*4:])); first == 0 {
+		t.Fatalf("block 20 (first of the second burst) is silent; the drain didn't catch up in the pause")
 	}
 }

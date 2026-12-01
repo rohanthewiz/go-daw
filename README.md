@@ -206,8 +206,10 @@ a block through each.
   goroutine owns all disk I/O. The WAV header is checkpointed about once a
   second, so a crash leaves a playable file missing at most the last
   second. Takes never overwrite each other (exclusive create, `-2` suffix
-  on a same-second collision), dropped blocks and write errors are
-  reported in the UI, and a take stops cleanly at the 4 GiB WAV limit.
+  on a same-second collision). Blocks the disk couldn't keep up with are
+  written as silence where they fell, so the rest of the take keeps its
+  timing; they and any write errors are reported in the UI, and a take
+  stops cleanly at the 4 GiB WAV limit.
 - **Input validation at the edges**: strip, source and module parameters
   are clamped server-side (live API and scene recall alike), WAV headers
   are validated before decoding, a recover middleware turns a handler

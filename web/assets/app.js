@@ -265,14 +265,15 @@
 
   // reportTake tells the player where the bounce went, and says plainly when
   // the take is damaged: blocks dropped because the disk fell behind (each
-  // one an audible gap) or a write error that ended the file early.
+  // written as silence in place, an audible gap that keeps the timeline) or
+  // a write error that ended the file early.
   function reportTake(d) {
     if (!d || !d.path) return;
     var msg = "Saved " + baseName(d.path) + " (" + (d.seconds || 0).toFixed(1) + " s)";
     var kind = "ok";
     if (d.dropped) {
       msg += ". " + d.dropped + " block" + (d.dropped === 1 ? "" : "s") +
-        " dropped (the disk could not keep up)";
+        " written as silence (the disk could not keep up)";
       kind = "warn";
     }
     if (d.error) {

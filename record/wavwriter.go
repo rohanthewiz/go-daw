@@ -86,6 +86,22 @@ func newWavWriter(path string, sampleRate int) (*wavWriter, error) {
 // brickwall (its attack lets a fraction of a transient through), and an
 // unclamped cast would wrap to the opposite polarity — the loudest possible
 // artifact.
+// zeroChunk is a block of silence for writeSilence to write from.
+var zeroChunk = make([]float32, 4096)
+
+// writeSilence appends n zero samples (a dropped span, see f32Ring),
+// through writeSamples so the size limit and counters apply as usual.
+func (w *wavWriter) writeSilence(n uint64) error {
+	for n > 0 {
+		k := min(n, uint64(len(zeroChunk)))
+		if err := w.writeSamples(zeroChunk[:k]); err != nil {
+			return err
+		}
+		n -= k
+	}
+	return nil
+}
+
 func (w *wavWriter) writeSamples(p []float32) error {
 	if int64(w.samples+len(p))*2 > maxWavDataBytes {
 		return errWavFull

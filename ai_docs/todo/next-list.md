@@ -112,12 +112,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   control surface), and/or restrict source paths to the configured
   soundbanks/midifiles/recordings dirs. A product decision, not a fix.
 
-- **N-041** · raised `2026-1118-0719-reliability-pass` · value low
-  Recorder overruns are spliced out instead of zero-filled, so every
-  dropped block shifts the rest of the take earlier. Now reported in the UI
-  (count at stop, SSE `recDropped`); writing silence for the dropped span
-  would keep the timeline intact.
-
 - **N-044** · raised `2026-1118-0719-reliability-pass` · value low
   Accessibility gaps: faders and slider labels have no accessible name
   (`<label>` not bound to its input), log sliders expose 0..1000 instead of
@@ -250,6 +244,16 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-041** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH4
+  Dropped blocks are written as silence where they fell instead of spliced
+  out: `f32Ring` records each dropped span (consecutive drops merge) and
+  publishes a gap marker before the next accepted samples; `Pop` returns
+  the silence at that point, and a span still open at stop is written as a
+  trailing gap. Duration counts the silence. A full 64-marker queue falls
+  back to splicing (counted). Tests: `TestRingGapsBecomeSilence`,
+  `TestRecorderKeepsTimelineThroughDrops` (bursts into a tiny ring; every
+  block at its own offset as itself or silence; fails if markers are
+  ignored), all under -race.
 - **N-048** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH4
   `bankCache` holds `weak.Pointer`s: each source's meltysynth Synthesizer
   is the strong reference, so a bank stays shared while any channel plays it

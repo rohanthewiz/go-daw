@@ -25,7 +25,7 @@ type Recorder struct {
 	done    chan struct{} // closed when the drain goroutine has fully flushed
 	stop    atomic.Bool
 	path    string
-	frames  atomic.Uint64 // frames accepted into the ring (dropped blocks excluded)
+	frames  atomic.Uint64 // frames pushed, dropped ones included (they are written as silence)
 	started time.Time
 	rate    int
 
@@ -48,6 +48,12 @@ const checkpointEvery = 50
 // Start creates recordings/bounce-<timestamp>.wav and launches the drain
 // goroutine. The returned Recorder is ready to receive Push immediately.
 func Start(dir string, sampleRate int) (*Recorder, error) {
+	return start(dir, sampleRate, 1<<18)
+}
+
+// start is Start with the ring size as a parameter, so tests can force
+// overruns with a small one.
+func start(dir string, sampleRate, ringSamples int) (*Recorder, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, serr.Wrap(err, "dir", dir)
 	}
@@ -77,7 +83,7 @@ func Start(dir string, sampleRate int) (*Recorder, error) {
 	}
 
 	rec := &Recorder{
-		ring:    newF32Ring(1 << 18),
+		ring:    newF32Ring(ringSamples),
 		done:    make(chan struct{}),
 		path:    path,
 		started: time.Now(),
@@ -90,12 +96,12 @@ func Start(dir string, sampleRate int) (*Recorder, error) {
 }
 
 // Push feeds interleaved master-bus samples. Audio thread; wait-free.
-// Frames are counted only when the ring accepted them, so Seconds reports
-// what will actually be in the file rather than wall time.
+// Dropped blocks count toward the duration too: the ring has them written
+// as silence (N-041), so the file runs as long as the take did. Seconds
+// subtracts the rare span that had to be spliced instead.
 func (rec *Recorder) Push(interleaved []float32) {
-	if rec.ring.Push(interleaved) {
-		rec.frames.Add(uint64(len(interleaved) / 2))
-	}
+	rec.ring.Push(interleaved)
+	rec.frames.Add(uint64(len(interleaved) / 2))
 }
 
 // drain pumps ring -> disk until stopped, then flushes the remainder.
@@ -103,16 +109,27 @@ func (rec *Recorder) drain(w *wavWriter) {
 	defer close(rec.done)
 	buf := make([]float32, 8192)
 
+	fail := func(err error) bool {
+		logger.LogErr(err, "msg", "recording write failed; stopping drain")
+		rec.failErr.Store(&err)
+		return false
+	}
+	// flush writes everything the ring holds, with the silence for any
+	// dropped span at the point it was dropped (see f32Ring).
 	flush := func() bool {
 		for {
-			n := rec.ring.Pop(buf)
+			n, silence := rec.ring.Pop(buf)
+			if silence > 0 {
+				if err := w.writeSilence(silence); err != nil {
+					return fail(err)
+				}
+				continue
+			}
 			if n == 0 {
 				return true
 			}
 			if err := w.writeSamples(buf[:n]); err != nil {
-				logger.LogErr(err, "msg", "recording write failed; stopping drain")
-				rec.failErr.Store(&err)
-				return false
+				return fail(err)
 			}
 		}
 	}
@@ -137,13 +154,22 @@ func (rec *Recorder) drain(w *wavWriter) {
 		// 20ms poll ≈ 1920 frames at 48k — far inside the ring's slack.
 		time.Sleep(20 * time.Millisecond)
 	}
-	flush() // final drain after the producer has been detached
+	// Final drain after the producer has been detached, then the silence
+	// for blocks dropped after the last accepted one (no later push closed
+	// that gap, so it has no marker), keeping the file as long as the take.
+	if flush() {
+		if g := rec.ring.TrailingGap(); g > 0 {
+			if err := w.writeSilence(g); err != nil {
+				fail(err)
+			}
+		}
+	}
 
 	if err := w.close(); err != nil {
 		logger.LogErr(err, "msg", "closing WAV file")
 	}
 	if o := rec.ring.Overruns(); o > 0 {
-		logger.Info("Recording had dropped blocks (disk could not keep up)", "overruns", int(o))
+		logger.Info("Recording had blocks written as silence (disk could not keep up)", "overruns", int(o))
 	}
 }
 
@@ -154,15 +180,16 @@ func (rec *Recorder) Stop() (path string, seconds float64) {
 	rec.stop.Store(true)
 	<-rec.done
 	logger.Info("Recording stopped", "path", rec.path)
-	return rec.path, float64(rec.frames.Load()) / float64(rec.rate)
+	return rec.path, rec.Seconds()
 }
 
 // Path returns the output file path.
 func (rec *Recorder) Path() string { return rec.path }
 
 // Dropped reports how many blocks the audio thread had to drop because the
-// ring was full (disk could not keep up). Each is an audible gap in the
-// file, so the UI reports it at stop. Safe from any goroutine.
+// ring was full (disk could not keep up). Each is written as silence in
+// place, an audible gap that keeps the timeline, so the UI reports it at
+// stop. Safe from any goroutine.
 func (rec *Recorder) Dropped() uint64 { return rec.ring.Overruns() }
 
 // Err returns the error that stopped the drain early, or nil while the take
@@ -174,7 +201,8 @@ func (rec *Recorder) Err() error {
 	return nil
 }
 
-// Seconds returns the elapsed recorded duration so far.
+// Seconds returns the recorded duration so far: what the file will hold,
+// silence for dropped blocks included, minus any span spliced out.
 func (rec *Recorder) Seconds() float64 {
-	return float64(rec.frames.Load()) / float64(rec.rate)
+	return float64(rec.frames.Load()-rec.ring.Spliced()/2) / float64(rec.rate)
 }

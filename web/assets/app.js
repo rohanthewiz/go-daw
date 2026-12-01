@@ -1774,8 +1774,36 @@
       document.getElementById("tour-next").dataset.ready = did ? "1" : "0";
     }
 
+    // fillSections lists the tour's sections in order, once per load of the
+    // steps (the server may drop steps, and with them whole sections). Each
+    // option's value is the section name; picking one jumps to its first
+    // step (N-028).
+    function fillSections() {
+      tourSectionEl.innerHTML = "";
+      var seen = {};
+      tourSteps.forEach(function (s) {
+        if (seen[s.section]) return;
+        seen[s.section] = true;
+        var o = document.createElement("option");
+        o.value = s.section;
+        o.textContent = "◈ " + s.section;
+        tourSectionEl.appendChild(o);
+      });
+    }
+    tourSectionEl.addEventListener("change", function () {
+      var want = tourSectionEl.value;
+      for (var i = 0; i < tourSteps.length; i++) {
+        if (tourSteps[i].section === want) {
+          // Searching forward from the section's first step: a step whose
+          // target is missing is skipped, as with Next.
+          tourGo(i, 1);
+          return;
+        }
+      }
+    });
+
     function paintStep(step, el) {
-      tourSectionEl.textContent = "◈ " + step.section;
+      tourSectionEl.value = step.section;
       tourCountEl.textContent = tourIdx + 1 + " / " + tourSteps.length;
       tourTitleEl.textContent = step.title;
       tourBodyEl.textContent = step.body;
@@ -1897,6 +1925,7 @@
     fetch("/api/tour").then(function (r) { return r.json(); }).then(function (d) {
       tourSteps = d || [];
       if (!tourSteps.length) return;
+      fillSections();
 
       // A stored index means the page reloaded under a running tour (the
       // reader changed a source or added a module), so resume there. Otherwise

@@ -14,7 +14,7 @@ import "github.com/rohanthewiz/element"
 // described instead of only reading about it. Structural edits still reload the
 // page, so the client stashes its position and resumes on the way back in.
 //
-//	┌ ◈ Channel strip · 12 / 31 ──────────── × ┐
+//	┌ ◈ Channel strip ▾ · 12 / 31 ────────── × ┐
 //	│ EQ: three parametric bands               │
 //	│ Low, Mid, and High are full parametric…  │
 //	│ ▸ Cutting usually sounds better than…    │
@@ -40,7 +40,13 @@ func (t TourOverlay) Render(b *element.Builder) (x any) {
 
 		b.DivClass("tour-balloon", "id", "tour-balloon").R(
 			b.DivClass("tour-head").R(
-				b.SpanClass("tour-section", "id", "tour-section").R(),
+				// The section label is also a jump control (N-028): the dots
+				// move by position, so "take me to the piano part" meant
+				// hovering dots for titles. A select keeps the label's look
+				// and lists the sections in tour order; app.js fills it from
+				// the steps and jumps to a section's first step.
+				b.SelectClass("tour-section", "id", "tour-section",
+					"aria-label", "Jump to tour section", "title", "Jump to a section").R(),
 				b.SpanClass("tour-count", "id", "tour-count").R(),
 				b.ButtonClass("tour-close", "id", "tour-close", "title", "End the tour (Esc)").T("×"),
 			),

@@ -80,10 +80,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   `tour.seen` is one global flag, which the doc judged right for now.
   Contingent.
 
-- **N-028** · raised `2026-0808-1332-getting-started-tour` · value low
-  "Skip to section" jump in the tour balloon head (dots jump by position, not
-  by name).
-
 - **N-031** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · value low
   Let plugin modules declare their own `--fam` family colour. Contingent on a
   plugin wanting one.
@@ -214,6 +210,13 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-028** · raised `2026-0808-1332-getting-started-tour` · closed 2026-12-01, 2026-1201-BATCH6
+  The balloon's gold section label is now a `<select>` styled as that label
+  (`field-sizing: content`, gold caret), filled from the loaded steps in
+  tour order; picking a section jumps to its first step (skipping a hidden
+  target forward, as Next does). Headless: 7 sections listed; Piano,
+  Transport and Buses jump to steps 26, 3 and 24 with the right titles, and
+  Next continues from there.
 - **N-030** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-BATCH6
   Sticky transport bar gains a two-row (L/R) master meter on the strip
   meters' scale, with a clip lamp latched with the master's, and an HH:MM

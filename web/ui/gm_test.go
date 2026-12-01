@@ -90,3 +90,59 @@ func TestDrumKitOptionsPlaceholder(t *testing.T) {
 		t.Errorf("kit 0 appears %d times, want 1", count)
 	}
 }
+
+// TestProgramOptions (N-020): without a bank the dropdown is the GM table;
+// with one it lists the bank's own bank-0 presets under the bank's names;
+// either way the current program is always present.
+func TestProgramOptions(t *testing.T) {
+	for _, path := range []string{"", "/nonexistent/bank.sf2"} {
+		if got := programOptions(path, 0); len(got) != 128 || got[40].Name != gmPrograms[40] {
+			t.Errorf("programOptions(%q): %d entries, want the 128-entry GM table", path, len(got))
+		}
+	}
+
+	opts := programOptions(testBank(t), 0)
+	if len(opts) == 0 || opts[0].Prog != 0 {
+		t.Fatalf("bank listing starts %v, want program 0 first", opts[:min(1, len(opts))])
+	}
+	differs := false
+	for _, o := range opts {
+		if o.Prog < 128 && o.Name != gmPrograms[o.Prog] {
+			differs = true
+			break
+		}
+	}
+	if !differs {
+		t.Error("every name matches the GM table; the bank's preset names were not used")
+	}
+	for i := 1; i < len(opts); i++ {
+		if opts[i].Prog <= opts[i-1].Prog {
+			t.Fatalf("not in program order at %d: %d after %d", i, opts[i].Prog, opts[i-1].Prog)
+		}
+	}
+	t.Logf("GeneralUser bank 0: %d presets, e.g. %q", len(opts), opts[0].Name)
+}
+
+// TestWithCurrent: a program a bank lacks still shows (in program order) as
+// its own entry, so the select keeps showing the server's real state instead
+// of snapping to another instrument or kit. Pinned without a bank because
+// the banks on hand fill every bank-0 program.
+func TestWithCurrent(t *testing.T) {
+	opts := []drumKitOption{{0, "a"}, {8, "b"}, {16, "c"}}
+	got := withCurrent(opts, 10, "missing")
+	want := []drumKitOption{{0, "a"}, {8, "b"}, {10, "missing"}, {16, "c"}}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	if got := withCurrent(opts, 8, "missing"); len(got) != 3 {
+		t.Fatalf("present program duplicated: %v", got)
+	}
+	if got := withCurrent(opts, 99, "missing"); got[3].Prog != 99 {
+		t.Fatalf("past-the-end placeholder not last: %v", got)
+	}
+}

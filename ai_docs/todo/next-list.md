@@ -48,11 +48,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   selects. `onMIDIMessage` (`web/assets/app.js`) handles only note-on/off and
   CC64 today.
 
-- **N-020** · raised `2026-0731-1243-bank-drum-kit-names` · value low
-  Melodic program select from the bank's own bank-0 presets instead of the
-  fixed `gmPrograms` table (`web/ui/gm.go`); generalize `BankDrumKits` to
-  `BankPresets(path, bank)`.
-
 - **N-021** · raised `2026-0731-1301-metronome-count-in` · value low
   If sample-accurate click spacing ever matters, move the beat clock into the
   engine (samples-per-beat counter in the callback); the browser only
@@ -205,6 +200,14 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-020** · raised `2026-0731-1243-bank-drum-kit-names` · closed 2026-12-01, 2026-1201-BATCH7
+  `source.BankPresets(path, bank)` generalizes the kit lister (`BankDrumKits`
+  and new `BankMelodicPresets` wrap it); the sfont instrument select is built
+  by `programOptions` from the bank's bank-0 presets under the bank's own
+  names, falling back to the GM table with no bank; the shared `withCurrent`
+  keeps a missing current program as a placeholder. Tests: `TestProgramOptions`,
+  `TestWithCurrent`; headless: channel 4 (GeneralUser) lists "0 · Grand
+  Piano" … "127 · Gun Shot", channel 1 keeps the GM names.
 - **N-015** · raised `2026-0731-0731-soundfont-source` · closed 2026-12-01, 2026-1201-BATCH7
   An **FX** toggle (`sfont.fx`, and `midi.fx` on the song player, which
   has the same doubling) flips meltysynth's `EnableReverbAndChorus` live

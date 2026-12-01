@@ -247,14 +247,16 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 					}
 				}),
 			),
-			b.Select("data-role", "sfont-program", "data-id", id, "title", "GM instrument").R(
+			// Instruments as the bank names them (N-020; see programOptions),
+			// or the GM table before the channel is on a SoundFont.
+			b.Select("data-role", "sfont-program", "data-id", id, "title", "Instrument (bank 0 preset)").R(
 				b.Wrap(func() {
-					for p, name := range gmPrograms {
-						attrs := []string{"value", strconv.Itoa(p)}
-						if p == sfontProg {
+					for _, o := range programOptions(sfontPath, sfontProg) {
+						attrs := []string{"value", strconv.Itoa(o.Prog)}
+						if o.Prog == sfontProg {
 							attrs = append(attrs, "selected", "selected")
 						}
-						b.Option(attrs...).T(strconv.Itoa(p) + " · " + name)
+						b.Option(attrs...).T(strconv.Itoa(o.Prog) + " · " + esc(o.Name))
 					}
 				}),
 			),

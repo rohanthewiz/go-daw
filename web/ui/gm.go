@@ -66,7 +66,8 @@ var gmPrograms = [128]string{
 }
 
 // drumKitOption is one entry in the kit dropdown: the program number sent as a
-// channel-9 program change, and the label shown to the player.
+// channel-9 program change, and the label shown to the player. The melodic
+// instrument dropdown (programOptions) uses the same pair, for channel 0.
 type drumKitOption struct {
 	Prog int
 	Name string
@@ -122,19 +123,57 @@ func drumKitOptions(bankPath string, cur int) []drumKitOption {
 		}
 	}
 
-	for _, k := range kits {
-		if k.Prog == cur {
-			return kits
+	return withCurrent(kits, cur, "(not in bank — Standard)")
+}
+
+// withCurrent returns opts with an entry for program cur, inserting one
+// labelled missing if opts has none. Insertion is in program order so the
+// placeholder lands where the player expects that number to be, rather than
+// jumping to the top of the list. Shared by the kit and instrument lists.
+func withCurrent(opts []drumKitOption, cur int, missing string) []drumKitOption {
+	for _, o := range opts {
+		if o.Prog == cur {
+			return opts
 		}
 	}
-	// Insert in program order so the placeholder lands where the player expects
-	// that number to be, rather than jumping to the top of the list.
-	miss := drumKitOption{Prog: cur, Name: "(not in bank — Standard)"}
-	at := sort.Search(len(kits), func(i int) bool { return kits[i].Prog >= cur })
-	out := make([]drumKitOption, 0, len(kits)+1)
-	out = append(out, kits[:at]...)
-	out = append(out, miss)
-	return append(out, kits[at:]...)
+	at := sort.Search(len(opts), func(i int) bool { return opts[i].Prog >= cur })
+	out := make([]drumKitOption, 0, len(opts)+1)
+	out = append(out, opts[:at]...)
+	out = append(out, drumKitOption{Prog: cur, Name: missing})
+	return append(out, opts[at:]...)
+}
+
+// programOptions builds the instrument dropdown for the bank at bankPath from
+// the bank's own bank-0 presets (N-020), the way drumKitOptions does for
+// kits: what the bank really contains, under its author's names, rather than
+// the GM table's names for slots the bank may fill differently or not at all.
+//
+// Falls back to the 128-entry GM table when no bank is given (a channel not
+// on a SoundFont yet: its select carries the program into the install) or
+// the bank can't be read or has no melodic presets. A current program the
+// bank lacks gets a placeholder in program order, so the select keeps
+// showing the server's real state; meltysynth plays the bank's default
+// preset for it.
+func programOptions(bankPath string, cur int) []drumKitOption {
+	var opts []drumKitOption
+	if bankPath != "" {
+		if presets, err := source.BankMelodicPresets(bankPath); err == nil && len(presets) > 0 {
+			opts = make([]drumKitOption, 0, len(presets))
+			for _, p := range presets {
+				opts = append(opts, drumKitOption{Prog: p.Program, Name: p.Name})
+			}
+		} else if err != nil {
+			logger.LogErr(serr.Wrap(err, "bank", bankPath), "msg", "reading bank presets; falling back to the GM table")
+		}
+	}
+	if opts == nil {
+		opts = make([]drumKitOption, len(gmPrograms))
+		for p, name := range gmPrograms {
+			opts[p] = drumKitOption{Prog: p, Name: name}
+		}
+	}
+
+	return withCurrent(opts, cur, "(not in bank — default)")
 }
 
 // sfontBaseName trims a bank path to a compact dropdown label:

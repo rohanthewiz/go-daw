@@ -199,23 +199,42 @@ type BankPreset struct {
 // path no channel has loaded would pay the full parse, so callers should only
 // ask about banks that are in use.
 func BankDrumKits(path string) ([]BankPreset, error) {
+	return BankPresets(path, sfDrumBank)
+}
+
+// sfMelodicBank is the SF2 bank the melodic channel plays from: SFSynth never
+// sends a bank select, so program changes on channel 0 address bank 0 (and
+// meltysynth falls back to bank 0 for a missing variation anyway).
+const sfMelodicBank = 0
+
+// BankMelodicPresets lists the bank-0 presets of the bank at path: the
+// instruments a program change on the melodic channel can actually reach,
+// under the bank author's names (N-020).
+func BankMelodicPresets(path string) ([]BankPreset, error) {
+	return BankPresets(path, sfMelodicBank)
+}
+
+// BankPresets lists the presets in SF2 bank number bank of the file at path,
+// ordered by program number. Same cache and cost notes as BankDrumKits, which
+// it generalizes (N-020): callers should only ask about banks in use.
+func BankPresets(path string, bank int) ([]BankPreset, error) {
 	sf, err := loadBank(path)
 	if err != nil {
 		return nil, serr.Wrap(err)
 	}
-	kits := make([]BankPreset, 0, 16)
+	out := make([]BankPreset, 0, 16)
 	for _, p := range sf.Presets {
-		if p.BankNumber != sfDrumBank {
+		if int(p.BankNumber) != bank {
 			continue
 		}
 		// SF2 preset names are fixed-width fields in the file, so trailing pad
 		// characters are common; trim before they reach a dropdown.
-		kits = append(kits, BankPreset{Program: int(p.PatchNumber), Name: strings.TrimSpace(p.Name)})
+		out = append(out, BankPreset{Program: int(p.PatchNumber), Name: strings.TrimSpace(p.Name)})
 	}
 	// Preset order in the file is arbitrary (authoring-tool dependent); program
 	// order is what a player expects to scroll through.
-	sort.Slice(kits, func(i, j int) bool { return kits[i].Program < kits[j].Program })
-	return kits, nil
+	sort.Slice(out, func(i, j int) bool { return out[i].Program < out[j].Program })
+	return out, nil
 }
 
 // NewSFSynth loads (or reuses) the bank at path and builds a synthesizer for

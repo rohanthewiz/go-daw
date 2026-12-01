@@ -12,15 +12,18 @@ import (
 
 // recoverPanics turns a panicking handler into a logged 500.
 //
-// rweb has no recover() of its own, and this process is also the audio
-// engine: a panic in any request goroutine would take the console, every
-// open tab, and an in-progress recording (unfinalized header) down with it.
-// Panics reachable from a request are real — decoding a malformed WAV used
-// to divide by zero — and the right blast radius for one is that request.
+// This process is also the audio engine: a panic in any request goroutine
+// would take the console, every open tab, and an in-progress recording
+// (unfinalized header) down with it. Panics reachable from a request are
+// real — decoding a malformed WAV used to divide by zero — and the right
+// blast radius for one is that request.
 //
-// It must be the first middleware so it wraps everything after it. It cannot
-// protect what rweb does before any handler runs (reading the request body),
-// which is rweb's own responsibility.
+// Since v0.5 rweb recovers too: around each handler, and per connection as a
+// backstop for its own parsing and writing. This middleware stays because it
+// catches first, logs through serr with the method, path and stack in one
+// line, and answers with the JSON error body the client's toast shows.
+//
+// It must be the first middleware so it wraps everything after it.
 func recoverPanics(ctx rweb.Context) (err error) {
 	defer func() {
 		if r := recover(); r != nil {

@@ -126,14 +126,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   control surface), and/or restrict source paths to the configured
   soundbanks/midifiles/recordings dirs. A product decision, not a fix.
 
-- **N-040** · raised `2026-1118-0719-reliability-pass` · value medium
-  rweb (upstream, `rohanthewiz/rweb` v0.1.26) has no `recover()` in
-  `handleConnection` and sizes `make([]byte, contentLen)` from the request's
-  `Content-Length` before any handler runs, so one crafted request can still
-  crash the process. go-daw's `recoverPanics` middleware only covers panics
-  inside handlers. Fix belongs in rweb: recover per connection, cap
-  Content-Length.
-
 - **N-041** · raised `2026-1118-0719-reliability-pass` · value low
   Recorder overruns are spliced out instead of zero-filled, so every
   dropped block shifts the rest of the take earlier. Now reported in the UI
@@ -293,6 +285,14 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-040** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1114-n032-ui-harness
+  Premise stale upstream: rweb v0.5.0 (already tagged) recovers per
+  connection and refuses an over-cap Content-Length before any handler,
+  without allocating. go-daw bumped v0.1.26 → v0.5.0, caps bodies at 64 KB
+  (`maxRequestBody`), and `decodeBody` checks `BodyErr()`. Plugins rebuilt
+  (`plugin_smoke` OK). Probed on `ui_server`: a 10^14 Content-Length, a
+  100 KB body and a 100 KB chunked body each get 413 with the server still up;
+  SSE meters still flow.
 - **N-024** · raised `2026-0731-1735-countin-metro-bpm` · closed 2026-12-01, 2026-1201-1114-n032-ui-harness
   `countIn(done)` counts one bar of `#metro-beats` via new
   `metroBeatsPerBar()` (shared with the record count-in); tooltip and tour

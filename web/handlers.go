@@ -42,9 +42,20 @@ func (srv *Server) channel(ctx rweb.Context) (*mixer.Channel, error) {
 	return srv.engine.Console.Channels[id-1], nil
 }
 
+// decodeBody reads the JSON request body into a T.
+//
+// rweb (≥ v0.5) reads bodies lazily: Body() returns nil when the read fails
+// (over maxRequestBody, a client that stalls or leaves) and reports why only
+// through BodyErr. Checking it first turns that case into its real cause
+// instead of a misleading "unexpected end of JSON input"; rweb answers it
+// with the matching status (413, 408, 400) whatever the handler writes.
 func decodeBody[T any](ctx rweb.Context) (T, error) {
 	var v T
-	if err := json.Unmarshal(ctx.Request().Body(), &v); err != nil {
+	body := ctx.Request().Body()
+	if err := ctx.Request().BodyErr(); err != nil {
+		return v, serr.Wrap(err, "msg", "reading request body")
+	}
+	if err := json.Unmarshal(body, &v); err != nil {
 		return v, serr.Wrap(err, "msg", "invalid JSON body")
 	}
 	return v, nil

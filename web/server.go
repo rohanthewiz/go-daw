@@ -23,6 +23,11 @@ var stylSource string
 //go:embed assets/app.js
 var appJS string
 
+// maxRequestBody caps request bodies server-wide. The largest legitimate one
+// is a source change carrying a file path, well under 1 KB; 64 KB leaves room
+// for any future command without being a memory lever.
+const maxRequestBody = 64 << 10
+
 // Server bundles the dependencies every handler needs.
 type Server struct {
 	cfg    *config.Config
@@ -59,7 +64,17 @@ func Start(cfg *config.Config, engine *audio.Engine, st *store.Store) error {
 		}),
 	}
 
-	s := rweb.NewServer(rweb.ServerOptions{Address: cfg.HTTPAddr, Verbose: false})
+	s := rweb.NewServer(rweb.ServerOptions{
+		Address: cfg.HTTPAddr,
+		Verbose: false,
+		// Every request body here is a small JSON command (a note, a param,
+		// a scene name); nothing uploads files. rweb refuses a
+		// Content-Length over the cap with 413 before any handler runs and
+		// without allocating for it, and cuts a chunked body off at the cap.
+		// Its default is 100 MB, which would let any client on the LAN make
+		// the audio process buffer that much per request.
+		MaxRequestBodySize: maxRequestBody,
+	})
 	// recoverPanics first so it wraps everything after it, including the
 	// origin check and request logging.
 	s.Use(recoverPanics, sameOriginWrites, rweb.RequestInfo)

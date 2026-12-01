@@ -18,6 +18,8 @@ github.com/rohanthewiz/logger v1.3.0 h1:cJoocqUvv5wsHcjlW7wupMTruyBCUHuu8J380u5f
 github.com/rohanthewiz/logger v1.3.0/go.mod h1:aPgQ2SY+8fjgyUVcHpWBT9gGHaqKU4cfWjJ7Gkt+Eb0=
 github.com/rohanthewiz/rweb v0.1.26 h1:LLOrv+eaZXFAnGAPu4entbYt/ekRhwIetLmtzRYpBo8=
 github.com/rohanthewiz/rweb v0.1.26/go.mod h1:NyLiaSzl2IiRuwRC9ciHrIE/VsXQ1Nx+F2LEL0iewqA=
+github.com/rohanthewiz/rweb v0.5.0 h1:0qHis/jQ1/WiwtoutnBfDkxRRi8gBmYtfPtou+aid10=
+github.com/rohanthewiz/rweb v0.5.0/go.mod h1:C+Wjb4yQzBW4BQKm/fygA/YOaldyneCKfTPwmIIKgcg=
 github.com/rohanthewiz/serr v1.4.0 h1:twQnnRRB3+orPJBrdVBaxaYScNE+Dk9MxSLtEabvoGA=
 github.com/rohanthewiz/serr v1.4.0/go.mod h1:l01AbjXw1zP0kxe5tX5s/sADHiBbl0Rwfo/igde4b88=
 github.com/sinshu/go-meltysynth v0.0.0-20230205031334-05d311382fc4 h1:VgeknFh4pciKVtwtjn9tZtItvV20x/+10NnUXKfyW6s=

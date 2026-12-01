@@ -280,6 +280,7 @@ var ariaSections = map[string]string{
 var ariaWords = map[string]string{
 	"Frq": "frequency", "Freq": "frequency", "Lvl": "level", "Thresh": "threshold",
 	"Hyst": "hysteresis", "Atk": "attack", "Rel": "release", "PreDly": "pre-delay",
+	"FX": "reverb and chorus",
 }
 
 // lastSegment is the part of a param name after its last dot.

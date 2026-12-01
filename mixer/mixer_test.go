@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/rohanthewiz/go-daw/audio/source"
@@ -658,5 +660,40 @@ func TestMeterCountsClips(t *testing.T) {
 	m.StoreBlock(quiet, loud)
 	if m.Clips() != 2 {
 		t.Fatalf("clips = %d after an over on the right, want 2", m.Clips())
+	}
+}
+
+// TestSceneRoundTripBankFX (N-015): a SoundFont channel with its bank
+// reverb/chorus off recalls off; the default (on) leaves no trace in the
+// scene, so older scenes recall as they always did.
+func TestSceneRoundTripBankFX(t *testing.T) {
+	const bank = "../soundbanks/GeneralUser-GS.sf2"
+	if _, err := os.Stat(bank); err != nil {
+		t.Skipf("no test bank at %s", bank)
+	}
+	src := NewConsole(2, 0, testRate, testBlock)
+	for _, ch := range src.Channels {
+		if err := src.SetChannelSource(ch, SourceState{Type: "sfont", Path: bank}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src.Channels[0].Source().(*source.SFSynth).SetFX(false)
+	blob, err := json.Marshal(src.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(blob), `"fxOff":true`); n != 1 {
+		t.Fatalf("scene has %d fxOff entries, want 1 (only the channel switched off)", n)
+	}
+	var scene SceneState
+	if err := json.Unmarshal(blob, &scene); err != nil {
+		t.Fatal(err)
+	}
+	dst := NewConsole(2, 0, testRate, testBlock)
+	if err := dst.ApplyScene(scene); err != nil {
+		t.Fatal(err)
+	}
+	if dst.Channels[0].Source().(*source.SFSynth).FX() || !dst.Channels[1].Source().(*source.SFSynth).FX() {
+		t.Fatal("recalled FX states differ from the saved ones")
 	}
 }

@@ -505,12 +505,14 @@
       // the same kit instead of silently resetting to the melodic program.
       var sfDrums = document.querySelector('input[data-target="src"][data-id="' + sfId + '"][data-param="sfont.drums"]');
       var sfKit = document.querySelector('select[data-role="sfont-kit"][data-id="' + sfId + '"]');
+      var sfFx = document.querySelector('input[data-target="src"][data-id="' + sfId + '"][data-param="sfont.fx"]');
       post("/api/channel/" + sfId + "/source", {
         type: "sfont",
         path: el.value,
         program: sfProg ? parseInt(sfProg.value, 10) : 0,
         drums: sfDrums ? sfDrums.checked : false,
         drumKit: sfKit ? parseInt(sfKit.value, 10) : 0,
+        fxOff: sfFx ? !sfFx.checked : false, // N-015: the bank FX choice survives too
       }).then(function (r) { if (r.ok) location.reload(); });
     }
     // Synth preset switch is live like sfont-program: it rides the synth's
@@ -540,10 +542,16 @@
       var mBank = document.querySelector('select[data-role="midi-bank"][data-id="' + mId + '"]');
       var mFile = document.querySelector('select[data-role="midi-file"][data-id="' + mId + '"]');
       if (!mBank || !mBank.value || !mFile || !mFile.value) return;
+      // Carry the row's toggles into the rebuild, as the sfont bank switch
+      // does: a new song or bank shouldn't silently reset Loop or FX.
+      var mLoop = document.querySelector('input[data-target="src"][data-id="' + mId + '"][data-param="midi.loop"]');
+      var mFx = document.querySelector('input[data-target="src"][data-id="' + mId + '"][data-param="midi.fx"]');
       post("/api/channel/" + mId + "/source", {
         type: "midi",
         bank: mBank.value,
         path: mFile.value,
+        loop: mLoop ? mLoop.checked : false,
+        fxOff: mFx ? !mFx.checked : false,
       }).then(function (r) { if (r.ok) location.reload(); });
     }
 

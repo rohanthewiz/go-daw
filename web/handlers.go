@@ -265,6 +265,10 @@ func (srv *Server) sourceParamHandler(ctx rweb.Context) error {
 			// before rerouting to the GM percussion channel.
 			src.SetDrums(req.Value >= 0.5)
 			v = boolV(req.Value >= 0.5)
+		case "sfont.fx":
+			// The bank's own reverb/chorus, live through the ring (N-015).
+			src.SetFX(req.Value >= 0.5)
+			v = boolV(req.Value >= 0.5)
 		case "sfont.kit":
 			// Kit select is a program change on the percussion channel — live
 			// through the ring like program, so switching kits never rebuilds.
@@ -278,6 +282,9 @@ func (srv *Server) sourceParamHandler(ctx rweb.Context) error {
 		case "midi.level":
 			v = mixer.ClampSourceLevel(req.Value)
 			src.LevelDB.Set(v)
+		case "midi.fx":
+			src.SetFX(req.Value >= 0.5) // as sfont.fx
+			v = boolV(req.Value >= 0.5)
 		case "midi.loop":
 			// Control-plane atomic latched by the audio thread at play time;
 			// mid-song toggles apply on the next play (sequencer limitation).

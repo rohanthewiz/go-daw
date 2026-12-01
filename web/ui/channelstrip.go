@@ -147,6 +147,9 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 	sfontLevel, sfontPath, sfontProg, sfontDrums, sfontKit := -6.0, "", 0, false, 0
 	midiLevel, midiBank, midiPath, midiLoop, midiLen := -6.0, "", "", false, 0.0
 	wavPath := ""
+	// Bank reverb/chorus (N-015): on unless the source says otherwise, so a
+	// channel switched to sfont/midi shows the default the install uses.
+	sfontFX, midiFX := true, true
 	switch s := ch.Source().(type) {
 	case *source.Oscillator:
 		srcType = "osc"
@@ -163,12 +166,14 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 		sfontProg = s.Program()
 		sfontDrums = s.Drums()
 		sfontKit = s.DrumKit()
+		sfontFX = s.FX()
 	case *source.MidiPlayer:
 		srcType = "midi"
 		midiLevel = s.LevelDB.Get()
 		midiBank = s.BankPath()
 		midiPath = s.MidiPath()
 		midiLoop = s.Loop()
+		midiFX = s.FX()
 		midiLen = s.LengthSeconds()
 	case *source.WavSource:
 		srcType = "wav"
@@ -257,6 +262,10 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 			// Drums reroutes notes to the GM percussion channel — a live
 			// source-param like program, so no rebuild/reload on toggle.
 			toggle(b, "src", ch.ID, "sfont.drums", "Drums", sfontDrums),
+			// The bank's own reverb+chorus (N-015): on by default because GM
+			// banks are voiced for it; off when the strip's reverb should be
+			// the only room. Live through the synth's ring, like Drums.
+			toggle(b, "src", ch.ID, "sfont.fx", "FX", sfontFX),
 			// Kit picks among the bank's channel-9 percussion presets, listed
 			// with the bank's own preset names (see drumKitOptions). Live like
 			// program — it rides the event ring. Always rendered, even with
@@ -317,6 +326,7 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 			),
 			slider(b, "src", ch.ID, "midi.level", "Lvl", -60, 0, 1, midiLevel, ""),
 			toggle(b, "src", ch.ID, "midi.loop", "Loop", midiLoop),
+			toggle(b, "src", ch.ID, "midi.fx", "FX", midiFX), // as sfont.fx
 		),
 		b.DivClass("src-wav", "data-id", id).R(
 			b.Input("type", "text", "placeholder", "path/to/file.wav",

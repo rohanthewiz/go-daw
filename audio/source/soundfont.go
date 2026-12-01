@@ -55,6 +55,10 @@ const (
 	// kit changes are program changes on the percussion channel (bank 128),
 	// where presets are selected per-kit rather than per-instrument.
 	evDrumKit = 1 << 12
+
+	// evFX flags the bank's own reverb+chorus toggle (N-015); bit 0 carries
+	// the new state (1 = on). See SetFX.
+	evFX = 1 << 13
 )
 
 type SFSynth struct {
@@ -86,6 +90,11 @@ type SFSynth struct {
 	// same display-only role as program. The audio-thread copy (drumsOn) is
 	// what actually routes notes, and it only changes via the ring.
 	drums atomic.Bool
+
+	// fxOff mirrors the last requested reverb/chorus state for snapshots/UI,
+	// inverted so the zero value is meltysynth's default (on). Display
+	// state only; the synthesizer's flag changes when evFX drains.
+	fxOff atomic.Bool
 
 	// drumsOn is the audio thread's routing switch: false → melodic channel 0,
 	// true → percussion channel 9. Audio-thread-owned; never read or written
@@ -296,6 +305,32 @@ func (s *SFSynth) SetDrums(on bool) {
 // Drums reports the last requested percussion state (for snapshots/UI).
 func (s *SFSynth) Drums() bool { return s.drums.Load() }
 
+// SetFX turns the synthesizer's built-in reverb and chorus on or off.
+// Control plane, live, through the ring like every other change (N-015).
+//
+// GM banks are voiced expecting the synth's effects (a bank's presets send
+// CC91/93 levels), so they stay on by default. With the strip's own reverb
+// engaged as well, the tail is doubled, and the two rooms smear each other;
+// turning the bank's effects off hands the space to the strip.
+//
+// meltysynth checks its EnableReverbAndChorus field once per 64-frame block
+// and allocates the effect buffers only if it was constructed with it on,
+// which NewSFSynth always does, so flipping the field later is safe either
+// way. Turned back on, the effects resume from the tail they held when
+// switched off: inaudible after a moment of silence, a faint ghost if
+// toggled mid-phrase.
+func (s *SFSynth) SetFX(on bool) {
+	s.fxOff.Store(!on)
+	var ev uint64 = evFX
+	if on {
+		ev |= 1
+	}
+	s.push(ev)
+}
+
+// FX reports the last requested reverb/chorus state (for snapshots/UI).
+func (s *SFSynth) FX() bool { return !s.fxOff.Load() }
+
 // SetDrumKit queues a drum-kit change 0..127 (a program change on the
 // percussion channel). Control plane. Kits follow the GS numbering most GM
 // banks use (0 Standard, 8 Room, 16 Power, …); a kit the loaded bank lacks
@@ -352,6 +387,8 @@ func (s *SFSynth) drainEvents() {
 			// any moment.
 			s.synth.NoteOffAll(false)
 			s.drumsOn = ev&1 != 0
+		case ev&evFX != 0:
+			s.synth.EnableReverbAndChorus = ev&1 != 0
 		case ev&evDrumKit != 0:
 			// 0xC0 on channel 9 = kit select (the channel is pinned to bank
 			// 128, so the patch number picks among percussion presets). No

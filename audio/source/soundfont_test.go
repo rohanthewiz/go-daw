@@ -328,3 +328,67 @@ func TestBankCacheReleasesUnusedBanks(t *testing.T) {
 		t.Fatalf("reload after eviction: %v", err)
 	}
 }
+
+// TestBankFXToggle (N-015): the bank's reverb/chorus switch reaches the
+// synthesizer through the ring (on the next Read, ordered with notes), is
+// on by default, and the off state changes what a struck note sounds like
+// once the dry note has stopped: only the effects' tail is left then.
+func TestBankFXToggle(t *testing.T) {
+	bank := testBank(t)
+	tail := func(fx bool) float64 {
+		s, err := NewSFSynth(bank, 48000, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !s.FX() || !s.synth.EnableReverbAndChorus {
+			t.Fatal("bank FX should default to on")
+		}
+		s.SetFX(fx)
+		if s.FX() != fx {
+			t.Fatalf("FX() = %v right after SetFX(%v)", s.FX(), fx)
+		}
+		l, r := make([]float32, 256), make([]float32, 256)
+		s.NoteOn(60, 1)
+		for range 40 { // ~0.2 s held
+			s.Read(l, r)
+		}
+		if s.synth.EnableReverbAndChorus != fx {
+			t.Fatalf("synth flag = %v after drain, want %v", s.synth.EnableReverbAndChorus, fx)
+		}
+		s.NoteOff(60)
+		var energy float64
+		for i := range 400 { // ~2 s after release; measure the last second
+			s.Read(l, r)
+			if i >= 200 {
+				for _, v := range l {
+					energy += float64(v) * float64(v)
+				}
+			}
+		}
+		return energy
+	}
+	wet, dry := tail(true), tail(false)
+	if !(wet > dry*4) {
+		t.Fatalf("late tail energy with FX %.3g vs without %.3g: switching FX off should leave far less", wet, dry)
+	}
+}
+
+// TestMidiPlayerFXToggle: the song player's switch rides its transport
+// ring and defaults to on, like SFSynth's.
+func TestMidiPlayerFXToggle(t *testing.T) {
+	p := testMidiPlayer(t)
+	if !p.FX() || !p.synth.EnableReverbAndChorus {
+		t.Fatal("bank FX should default to on")
+	}
+	p.SetFX(false)
+	l, r := make([]float32, 256), make([]float32, 256)
+	p.Read(l, r)
+	if p.FX() || p.synth.EnableReverbAndChorus {
+		t.Fatal("FX still on after SetFX(false) drained")
+	}
+	p.SetFX(true)
+	p.Read(l, r)
+	if !p.FX() || !p.synth.EnableReverbAndChorus {
+		t.Fatal("FX still off after SetFX(true) drained")
+	}
+}

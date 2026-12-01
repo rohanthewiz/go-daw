@@ -34,6 +34,8 @@ const (
 	midiEvPlay  = 1
 	midiEvPause = 2
 	midiEvStop  = 3
+	midiEvFXOff = 4 // bank reverb/chorus off (N-015, see SFSynth.SetFX)
+	midiEvFXOn  = 5
 
 	// midiTailSeconds is how long past the last MIDI event the player keeps
 	// rendering before auto-stopping (non-loop mode). Two seconds covers
@@ -71,6 +73,10 @@ type MidiPlayer struct {
 	// sequencer only accepts the loop flag at Play time (its internal field
 	// is private), so a mid-song toggle takes effect on the next play.
 	loop atomic.Bool
+
+	// fxOff mirrors the requested bank reverb/chorus state, inverted so the
+	// zero value is the default (on). Display state; see SetFX.
+	fxOff atomic.Bool
 
 	// playLoop is the loop flag the sequencer actually latched at the last
 	// Play — what the running song really does. It can differ from loop
@@ -157,6 +163,21 @@ func (p *MidiPlayer) SetLoop(on bool) { p.loop.Store(on) }
 // Loop reports the requested loop mode (for snapshots/UI).
 func (p *MidiPlayer) Loop() bool { return p.loop.Load() }
 
+// SetFX turns the bank's built-in reverb and chorus on or off, live
+// (N-015). Same reasoning and mechanism as SFSynth.SetFX: song files set
+// CC91/93 sends expecting them, and they double with the strip's reverb.
+func (p *MidiPlayer) SetFX(on bool) {
+	p.fxOff.Store(!on)
+	if on {
+		p.push(midiEvFXOn)
+	} else {
+		p.push(midiEvFXOff)
+	}
+}
+
+// FX reports the requested reverb/chorus state (for snapshots/UI).
+func (p *MidiPlayer) FX() bool { return !p.fxOff.Load() }
+
 // PlayState reports the transport state for the UI: "stopped", "playing",
 // or "paused".
 func (p *MidiPlayer) PlayState() string {
@@ -236,6 +257,8 @@ func (p *MidiPlayer) drainEvents() {
 			p.seq.Stop() // resets the synth: immediate silence, song back to top
 			p.posFrames.Store(0)
 			p.state.Store(midiStateStopped)
+		case midiEvFXOff, midiEvFXOn:
+			p.synth.EnableReverbAndChorus = p.ring[h&midiRingMask].Load() == midiEvFXOn
 		}
 	}
 	p.head.Store(h)

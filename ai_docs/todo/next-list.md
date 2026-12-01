@@ -34,11 +34,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
 
 ## Open
 
-- **N-015** · raised `2026-0731-0731-soundfont-source` · value low
-  Expose meltysynth reverb/chorus enable as an `sfont` source param, in case
-  doubling with the strip reverb bothers mixes (`NewSFSynth` leaves both on,
-  `audio/source/soundfont.go`).
-
 - **N-017** · raised `2026-0731-0835-midi-playback` · value low
   MIDI-player seek bar, and the loop toggle applying mid-song instead of at the
   next play. Both need position→message-index access that
@@ -210,6 +205,16 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-015** · raised `2026-0731-0731-soundfont-source` · closed 2026-12-01, 2026-1201-BATCH7
+  An **FX** toggle (`sfont.fx`, and `midi.fx` on the song player, which
+  has the same doubling) flips meltysynth's `EnableReverbAndChorus` live
+  through each source's ring; the synth is always built with the effect
+  buffers, so the flag is safe to flip. On by default; scenes save
+  `SourceState.FXOff` (zero value = on, so old scenes are unchanged); bank
+  and song rebuilds carry it (the song rebuild now carries Loop too).
+  Tests: `TestBankFXToggle` (late tail energy far lower with FX off),
+  `TestMidiPlayerFXToggle`, `TestSceneRoundTripBankFX`; headless: the
+  toggle renders on the SoundFont channel and turns FX off in /api/state.
 - **N-028** · raised `2026-0808-1332-getting-started-tour` · closed 2026-12-01, 2026-1201-1158-n029-n030-n028-clip-leds-topbar-meter-tour-sections
   The balloon's gold section label is now a `<select>` styled as that label
   (`field-sizing: content`, gold caret), filled from the loaded steps in

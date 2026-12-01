@@ -156,6 +156,11 @@ type SourceState struct {
 	// sources, the smoke scripts) and scenes saved before it keep working:
 	// a nonzero LevelDB still counts as given. captureSource sets it.
 	LevelSet bool `json:"levelSet,omitempty"`
+
+	// FXOff turns off a SoundFont bank's built-in reverb and chorus (sfont,
+	// midi; N-015). Inverted so the default, on, is the zero value: scenes
+	// saved before it recall with the bank's effects as they always were.
+	FXOff bool `json:"fxOff,omitempty"`
 }
 
 // levelGiven reports whether ss carries a level rather than leaving it to
@@ -266,6 +271,7 @@ func captureSource(s source.Source) SourceState {
 			DrumKit:  src.DrumKit(),
 			LevelDB:  src.LevelDB.Get(),
 			LevelSet: true,
+			FXOff:    !src.FX(),
 		}
 	case *source.MidiPlayer:
 		// Transport position is performance state (like held notes), so only
@@ -277,6 +283,7 @@ func captureSource(s source.Source) SourceState {
 			Loop:     src.Loop(),
 			LevelDB:  src.LevelDB.Get(),
 			LevelSet: true,
+			FXOff:    !src.FX(),
 		}
 	case *source.LiveSource:
 		return SourceState{Type: "live"}
@@ -507,6 +514,10 @@ func (c *Console) SetChannelSource(ch *Channel, ss SourceState) error {
 			// the synth is already in drum mode before any note can arrive.
 			sf.SetDrums(true)
 		}
+		if ss.FXOff {
+			// Queued like drums: drained on the first Read, before any note.
+			sf.SetFX(false)
+		}
 		if ss.DrumKit != 0 {
 			// Zero doubles as "unset" (JSON omitempty) — harmless here, since
 			// kit 0 (Standard) is also the synth's channel-9 default.
@@ -531,6 +542,9 @@ func (c *Console) SetChannelSource(ch *Channel, ss SourceState) error {
 		// here is race-free. The player installs stopped: recalling a scene
 		// must never start a song blasting unprompted.
 		mp.SetLoop(ss.Loop)
+		if ss.FXOff {
+			mp.SetFX(false) // drained on the first Read, before the song plays
+		}
 		ch.SetSource(mp)
 	case "live":
 		ch.SetSource(source.NewLive(c.LiveFeed))

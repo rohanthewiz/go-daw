@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 )
@@ -144,5 +145,28 @@ func TestWithCurrent(t *testing.T) {
 	}
 	if got := withCurrent(opts, 99, "missing"); got[3].Prog != 99 {
 		t.Fatalf("past-the-end placeholder not last: %v", got)
+	}
+}
+
+// TestDrumNotes (N-018): the key map covers the whole GM percussion range
+// (35-81) without gaps, every label is short enough for a key, and the JSON
+// app.js reads is keyed by MIDI note.
+func TestDrumNotes(t *testing.T) {
+	for n := 35; n <= 81; n++ {
+		if gmDrumNotes[n] == "" {
+			t.Errorf("GM percussion note %d has no label", n)
+		}
+	}
+	for n, name := range gmDrumNotes {
+		if len([]rune(name)) > 11 {
+			t.Errorf("note %d label %q is too long for a key", n, name)
+		}
+	}
+	var decoded map[string]string
+	if err := json.Unmarshal([]byte(drumNamesJSON()), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded["36"] != "Kick" || decoded["42"] != "HH Closed" || len(decoded) != len(gmDrumNotes) {
+		t.Fatalf("drumNamesJSON round trip: 36=%q 42=%q (%d entries)", decoded["36"], decoded["42"], len(decoded))
 	}
 }

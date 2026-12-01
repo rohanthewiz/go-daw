@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 
@@ -147,7 +148,12 @@ func (pp PianoPanel) Render(b *element.Builder) (x any) {
 			),
 			b.SpanClass("piano-hint").T("Play: A S D F … (W E T Y U for sharps) · Z/X octave · Space sustain · click or drag"),
 		),
-		b.DivClass("piano-keys", "id", "piano-keys").R(
+		// data-drum-names carries the percussion key map (N-018) as JSON,
+		// keyed by MIDI note; app.js labels the keys from it whenever the
+		// piano's channel is a SoundFont in drums mode, and re-labels on
+		// octave and channel changes. Data, not markup, because which note a
+		// key plays depends on the octave the player has shifted to.
+		b.DivClass("piano-keys", "id", "piano-keys", "data-drum-names", esc(drumNamesJSON())).R(
 			b.Wrap(func() {
 				// 15 white keys share the width; blacks sit on the seams at
 				// ~62% of a white key's width, like the real proportions.
@@ -200,4 +206,13 @@ func pianoHintSpan(b *element.Builder, idx int) (x any) {
 		b.SpanClass("key-hint").T(pianoHints[idx])
 	}
 	return
+}
+
+// drumNamesJSON encodes gmDrumNotes for the piano's data attribute.
+func drumNamesJSON() string {
+	out, err := json.Marshal(gmDrumNotes) // int keys encode as strings, sorted
+	if err != nil {
+		return "{}" // a map of string values can't fail; labels just stay off
+	}
+	return string(out)
 }

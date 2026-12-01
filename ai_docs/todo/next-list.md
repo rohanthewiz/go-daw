@@ -40,9 +40,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   `meltysynth.MidiFileSequencer` keeps private, i.e. vendoring a small
   sequencer. "Only worth it for scrubbing."
 
-- **N-018** · raised `2026-0731-0842-drum-kit-selector` · value low
-  Per-kit key maps / labels on the virtual piano when drums mode is on.
-
 - **N-019** · raised `2026-0731-0842-drum-kit-selector` · value low
   MIDI program-change passthrough from Web MIDI input to the program/kit
   selects. `onMIDIMessage` (`web/assets/app.js`) handles only note-on/off and
@@ -200,6 +197,15 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-018** · raised `2026-0731-0842-drum-kit-selector` · closed 2026-12-01, 2026-1201-BATCH7
+  In drums mode (the piano's channel a SoundFont with Drums on) each key
+  shows its percussion role (`.drum-label`) from the GM/GS map
+  (`gmDrumNotes`, 27-87), rendered as JSON on `#piano-keys` and re-applied
+  on octave, piano-channel and Drums changes (pushed ones too). One map for
+  all kits: GS kits keep the roles, and bank-derived names proved unusable
+  (instrument groups, sample names like "Sine-750Hz"). `TestDrumNotes`;
+  headless: no labels until Drums is on for the piano's channel, then 25;
+  at C2 key 0 is Kick and key 6 HH Closed; screenshot checked.
 - **N-020** · raised `2026-0731-1243-bank-drum-kit-names` · closed 2026-12-01, 2026-1201-BATCH7
   `source.BankPresets(path, bank)` generalizes the kit lister (`BankDrumKits`
   and new `BankMelodicPresets` wrap it); the sfont instrument select is built

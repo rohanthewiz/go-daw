@@ -931,9 +931,29 @@ input.fader::-moz-range-thumb
   border-radius 0 0 4px 4px
   cursor pointer
   display flex
-  align-items flex-end
-  justify-content center
+  flex-direction column
+  align-items center
+  justify-content flex-end
+  gap 3px
   padding-bottom 4px
+
+// Drum role on each key in drums mode (N-018), above the computer-key hint.
+// Small and wrapped onto two lines at most, so it fits a black key too.
+.drum-label
+  font 600 9px/1.1 cond
+  text-align center
+  max-width 100%
+  padding 0 2px
+  overflow-wrap anywhere
+  pointer-events none
+
+// Written out rather than as a trailing "&" under .drum-label, which go-styl
+// does not resolve.
+.piano-key.white .drum-label
+  color #3b5f8a
+
+.piano-key.black .drum-label
+  color #c9d6ea
 
 .piano-key.white
   flex 1

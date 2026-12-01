@@ -593,6 +593,9 @@
   // pianoRemote is set below when the page has a piano: the SSE "note"
   // handler calls it to light keys other tabs are playing (N-004).
   var pianoRemote = null;
+  // paintDrumLabels is set below too; applyCtl calls it when a pushed
+  // change flips a channel's drums mode (N-018).
+  var paintDrumLabels = function () {};
 
   var pianoKeys = document.getElementById("piano-keys");
   if (pianoKeys) {
@@ -725,9 +728,46 @@
       if (document.hidden) releaseAll();
     });
 
+    // -- drum key labels (N-018) --
+    // In drums mode every key is a different instrument, and the
+    // note-name hints say nothing about which. When the piano's channel is a
+    // SoundFont with Drums on, each key shows its percussion role from the
+    // GM/GS map piano.go renders (Kick, Snare, HH Closed, ...). Read from the
+    // strip's own controls, so it follows whatever the console shows: the
+    // source select and the Drums key (including pushed changes).
+    var drumNames = {};
+    try { drumNames = JSON.parse(pianoKeys.dataset.drumNames || "{}"); } catch (_) {}
+    function pianoDrumsOn() {
+      var ch = pianoCh();
+      var src = document.querySelector('select[data-role="source-select"][data-id="' + ch + '"]');
+      var drums = document.querySelector('input[data-target="src"][data-id="' + ch + '"][data-param="sfont.drums"]');
+      return !!(src && src.value === "sfont" && drums && drums.checked);
+    }
+    paintDrumLabels = function () {
+      var on = pianoDrumsOn();
+      pianoKeys.dataset.drums = on ? "1" : "0";
+      pianoKeys.querySelectorAll(".piano-key").forEach(function (k) {
+        var name = on ? (drumNames[base + parseInt(k.dataset.idx, 10)] || "") : "";
+        var lbl = k.querySelector(".drum-label");
+        if (!lbl) {
+          if (!name) return;
+          lbl = document.createElement("span");
+          lbl.className = "drum-label";
+          k.insertBefore(lbl, k.firstChild);
+        }
+        lbl.textContent = name;
+      });
+    };
+    document.addEventListener("change", function (e) {
+      var t = e.target;
+      if (t && t.dataset && t.dataset.param === "sfont.drums") paintDrumLabels();
+    });
+    paintDrumLabels(); // a page rendered with a channel already in drums mode
+
     function setBase(nb) {
       base = Math.max(BASE_MIN, Math.min(BASE_MAX, nb));
       if (octLabel) octLabel.textContent = "C" + (base / 12 - 1);
+      paintDrumLabels(); // the same key is a different drum an octave over
       // Clear highlights: lit keys now show different pitches. Held notes
       // still release correctly because note-offs use the stored pitch.
       pianoKeys.querySelectorAll('.piano-key[data-on="1"]').forEach(function (k) {
@@ -898,6 +938,7 @@
       // Lift everything first: held notes and the pedal belong to the
       // previous channel (releaseAll routes each off to its own channel).
       releaseAll();
+      paintDrumLabels(); // the new channel may or may not be in drums mode
       var opt = pianoSel.options[pianoSel.selectedIndex];
       if (opt && opt.dataset.synth === "1") return;
       post("/api/channel/" + pianoSel.value + "/source", { type: "synth" }).then(function (r) {
@@ -2131,6 +2172,7 @@
     if (!el || el === heldEl) return;
     if (el.type === "checkbox") {
       el.checked = c.v >= 0.5;
+      if (c.p === "sfont.drums") paintDrumLabels(); // no change event fires here
     } else if (el.type === "range") {
       el.value = sliderPos(el, c.v);
       updateReadout(el, c.v);

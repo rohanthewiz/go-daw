@@ -65,6 +65,32 @@ var gmPrograms = [128]string{
 	"Telephone Ring", "Helicopter", "Applause", "Gunshot",
 }
 
+// gmDrumNotes labels the piano's keys in drums mode (N-018): the General
+// MIDI percussion key map (35-81) plus the GS extensions on either side
+// (27-34, 82-87), shortened to fit a key. GS kits (Room, Power, TR-808,
+// Jazz, Brush, ...) keep these roles and change the sound, so one map
+// labels them all; the SFX kit is the exception and shows these names over
+// its effects.
+//
+// Names come from the spec rather than the bank: banks name instruments per
+// group ("Crash Cymbal 1" also holds the ride samples) and samples per
+// recording ("Sine-750Hz", "Clap(L)"), which is no use on a key.
+var gmDrumNotes = map[int]string{
+	27: "High Q", 28: "Slap", 29: "Scratch+", 30: "Scratch−", 31: "Sticks",
+	32: "Sq Click", 33: "Metro", 34: "Metro Bell",
+	35: "Kick 2", 36: "Kick", 37: "Side Stick", 38: "Snare", 39: "Clap",
+	40: "Snare 2", 41: "Floor Tom", 42: "HH Closed", 43: "Floor Tom 2", 44: "HH Pedal",
+	45: "Low Tom", 46: "HH Open", 47: "Mid Tom", 48: "Mid Tom 2", 49: "Crash",
+	50: "High Tom", 51: "Ride", 52: "China", 53: "Ride Bell", 54: "Tamb",
+	55: "Splash", 56: "Cowbell", 57: "Crash 2", 58: "Vibraslap", 59: "Ride 2",
+	60: "Hi Bongo", 61: "Lo Bongo", 62: "Conga Mute", 63: "Conga Hi", 64: "Conga Lo",
+	65: "Timbale Hi", 66: "Timbale Lo", 67: "Agogo Hi", 68: "Agogo Lo", 69: "Cabasa",
+	70: "Maracas", 71: "Whistle S", 72: "Whistle L", 73: "Guiro S", 74: "Guiro L",
+	75: "Claves", 76: "Block Hi", 77: "Block Lo", 78: "Cuica Mute", 79: "Cuica Open",
+	80: "Triangle M", 81: "Triangle O", 82: "Shaker", 83: "Jingle Bell", 84: "Bell Tree",
+	85: "Castanets", 86: "Surdo M", 87: "Surdo O",
+}
+
 // drumKitOption is one entry in the kit dropdown: the program number sent as a
 // channel-9 program change, and the label shown to the player. The melodic
 // instrument dropdown (programOptions) uses the same pair, for channel 0.

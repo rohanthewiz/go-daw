@@ -283,7 +283,7 @@
         post("/api/record/start").then(function (r) { if (r.ok) el.dataset.on = "1"; });
       } else {
         var recTimeEl = document.getElementById("rec-time");
-        var beats = parseInt(document.getElementById("metro-beats").value, 10) || 4;
+        var beats = metroBeatsPerBar();
         var iv = metroIntervalMs();
         for (var i = 0; i < beats; i++) {
           (function (i) {
@@ -990,10 +990,17 @@
     // The toggle is read here (not at the call sites) so both Start and
     // Listen honor it through one gate; when off, done() runs synchronously —
     // the lesson arms on the same click, nothing pending to cancel.
+    //
+    // Length is one bar of the metronome's meter (#metro-beats), as the
+    // record count-in already counts: 3/4 counts "3 2 1", 6/8 six clicks.
+    // It was a fixed four before, which in 3/4 started the lesson a beat
+    // into the second bar. Read at call time, like the tempo, so a meter
+    // change applies to the next Start/Listen without a reload.
     var tutCountBox = document.getElementById("tut-countin");
 
-    function countIn(n, done) {
+    function countIn(done) {
       if (tutCountBox && !tutCountBox.checked) return done();
+      var n = metroBeatsPerBar();
       var intervalMs = metroIntervalMs();
       for (var i = 0; i < n; i++) {
         (function (i) {
@@ -1018,7 +1025,7 @@
       fitBase(lesson);
       buildStrip(lesson);
       stripCursor(-1);
-      countIn(4, function () {
+      countIn(function () {
         tutActive = true;
         tutStep = 0;
         tutMisses = 0;
@@ -1101,7 +1108,7 @@
       fitBase(lesson);
       buildStrip(lesson);
       demoOn = true; // spans the count-in too, keeping stray play out of the checker
-      countIn(4, function () {
+      countIn(function () {
         tutMsg.textContent = "Listen…";
         var t = 0;
         lesson.steps.forEach(function (s, i) {
@@ -1193,6 +1200,13 @@
     var bpm = parseFloat(metroBpm.value);
     if (!isFinite(bpm)) bpm = 120;
     return 60000 / Math.max(30, Math.min(300, bpm));
+  }
+
+  // metroBeatsPerBar is the meter's beat count (2, 3, 4 or 6), the length of
+  // every count-in on the page (record and tutorial). Falls back to 4 if the
+  // select is ever missing or holds a non-number.
+  function metroBeatsPerBar() {
+    return (metroBeats && parseInt(metroBeats.value, 10)) || 4;
   }
 
   function metroTick() {

@@ -80,11 +80,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   Split the count-in toggle "if desired": Listen keeps its count-in while Start
   obeys the setting (one line at the `countIn()` gate).
 
-- **N-024** · raised `2026-0731-1735-countin-metro-bpm` · value medium
-  Tutorial count-in counts one bar (honor `#metro-beats`, as the record
-  count-in already does) instead of a fixed four; update the tooltip's "four
-  pacing clicks". Still `countIn(4, …)` at both call sites in `app.js`.
-
 - **N-025** · raised `2026-0731-1747-bass-xpander-cross-fader-plugins` · value medium
   SSE-push param changes so linked `cross_fader` sliders (shared package-level
   `position`) update live across channel panels; today they show a stale
@@ -298,6 +293,11 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-024** · raised `2026-0731-1735-countin-metro-bpm` · closed 2026-12-01, 2026-1201-1114-n032-ui-harness
+  `countIn(done)` counts one bar of `#metro-beats` via new
+  `metroBeatsPerBar()` (shared with the record count-in); tooltip and tour
+  tip say "one bar". Checked in headless Chrome (`ui_shot`): 3/4, 6/8, 2/4
+  give 3, 6, 2 clicks with one accent; toggle off gives none.
 - **N-032** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-1114-n032-ui-harness
   `arch_test_scripts/ui_server` serves the real UI over a console whose
   engine is never started (no sound, no mic; scratch DB and takes dir), and

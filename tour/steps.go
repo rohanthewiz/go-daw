@@ -557,7 +557,7 @@ var builtin = []Step{
 			"before trying it. Start then arms the lesson: the next note is ringed in " +
 			"amber on the keyboard, a wrong key flashes red and is counted, and chord " +
 			"steps only advance once every ringed key is held at the same time.",
-		Tip: "Both begin with a four-beat count-in at the metronome tempo. Uncheck Count-in to start on the spot.",
+		Tip: "Both begin with a one-bar count-in at the metronome tempo and meter. Uncheck Count-in to start on the spot.",
 		Do:  &Do{Ask: "Press Listen and hear a lesson.", Kind: DoClick},
 	},
 	{

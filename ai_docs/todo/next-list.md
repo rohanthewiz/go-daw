@@ -30,15 +30,9 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (Closed, Non-goals, or a move between the three).
 - Open, Validate and Roadmap each stay in ID order.
 
-**Next ID:** N-050
+**Next ID:** N-052
 
 ## Open
-
-- **N-003** · raised `2026-0729-1451-virtual-piano` · value low
-  More waveform/timbre presets for `PolySynth` (still a fixed four-harmonic
-  additive tone, `audio/source/polysynth.go`). Partly overtaken: the SoundFont
-  source (`sfont`) now gives 128 GM programs, so this only matters for the
-  zero-asset synth.
 
 - **N-004** · raised `2026-0729-1451-virtual-piano` · value low
   Multi-client key highlighting via a new SSE event type (notes played in one
@@ -176,10 +170,14 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   Intel Macs; flush tiny values in comb/allpass/biquad state.
 
 - **N-046** · raised `2026-1118-0719-reliability-pass` · value low
-  `PolySynth` spends four `math.Sin` per voice per sample (~69 µs per
-  256-frame block at 16 voices, ~1.3% of the block). One `Sincos` plus
-  Chebyshev recursion or a wavetable would cut it 3-4x. Only worth it if
-  voice count grows.
+  `PolySynth` spends one `math.Sin` per partial per voice per sample. Since
+  the N-003 presets that is up to eight (pad, pluck): ~214 µs per 256-frame
+  block at 16 voices, ~4% of the block on an M3
+  (`BenchmarkPolySynthFullPool`). Chebyshev recursion no longer fits, since
+  bell and the pad's detuned pairs are inharmonic. A per-partial phasor
+  rotation (one complex multiply, periodic renormalization) or per-preset
+  wavetables for the harmonic presets would cut it several-fold. Only worth
+  it if voice count grows or slower CPUs show it.
 
 - **N-047** · raised `2026-1118-0719-reliability-pass` · value low
   "Zero means unset" (`omitempty`) makes a source level of exactly 0 dBFS
@@ -191,6 +189,11 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   `bankCache` (`audio/source/soundfont.go`) keeps every distinct bank path
   ever loaded, 30-200 MB each, for the life of the process. Evict banks no
   channel references.
+
+- **N-051** · raised `2026-1201-1106-synth-presets` · value low
+  README feature list is stale: "Sources per channel" names only live, WAV
+  and the oscillator, omitting the additive synth, the SoundFont source and
+  the MIDI song player (all in the strip's Src select).
 
 ## Validate
 
@@ -232,6 +235,13 @@ defect.
   a hardware MIDI key during release-all, the metronome after the tab sits
   in the background, scene overwrite/delete confirms, and the take-saved
   toast after REC.
+
+- **N-050** · raised `2026-1201-1106-synth-presets` · value low
+  Hear the N-003 synth presets in the running app. The voicings were set
+  from numbers and offline WAV renders, not by ear. Tune any that read wrong.
+  Also check in a browser that the strip's Preset select switches live (next
+  note changes, sounding notes don't), survives a reload, and recalls with a
+  scene.
 
 ## Roadmap
 
@@ -289,6 +299,13 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-003** · raised `2026-0729-1451-virtual-piano` · closed 2026-12-01, 2026-1201-1106-synth-presets
+  Eight additive timbre presets for `PolySynth` (piano, e.piano, organ, pad,
+  pluck, bell, flute, reed; `audio/source/synthpresets.go`), equal-RMS
+  normalized, per-partial damping, sustain stage, Nyquist cut. Live `Preset`
+  select in the synth strip row (`synth.preset` source-param), latched per
+  note-on, saved in scenes as `SourceState.Preset`. Piano (index 0) is pinned
+  to the original tone by test.
 - **N-002** · raised `2026-0729-1451-virtual-piano` · closed 2026-12-01, 2026-1201-1052-velocity-curve
   A `Vel:` select in the piano header (linear / soft v^0.6 / hard v^1.7 /
   fixed 0.8) shapes strike height and MIDI velocity in the browser, saved per

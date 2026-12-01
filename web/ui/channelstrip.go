@@ -144,7 +144,7 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 
 	srcType := "none"
 	oscFreq, oscLevel := 220.0, -18.0
-	synthLevel := -12.0
+	synthLevel, synthPreset := -12.0, 0
 	sfontLevel, sfontPath, sfontProg, sfontDrums, sfontKit := -6.0, "", 0, false, 0
 	midiLevel, midiBank, midiPath, midiLoop, midiLen := -6.0, "", "", false, 0.0
 	wavPath := ""
@@ -156,6 +156,7 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 	case *source.PolySynth:
 		srcType = "synth"
 		synthLevel = s.LevelDB.Get()
+		synthPreset = s.Preset()
 	case *source.SFSynth:
 		srcType = "sfont"
 		sfontLevel = s.LevelDB.Get()
@@ -209,7 +210,21 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 			slider(b, "src", ch.ID, "osc.freq", "Freq", 20, 5000, 1, oscFreq, "log"),
 			slider(b, "src", ch.ID, "osc.level", "Lvl", -60, 0, 1, oscLevel, ""),
 		),
+		// Additive synth: timbre preset + level. Preset changes are live
+		// source-params (like sfont-program), so the select has its own
+		// data-role rather than riding the generic slider/toggle path.
 		b.DivClass("src-synth", "data-id", id).R(
+			b.Select("data-role", "synth-preset", "data-id", id, "title", "Synth preset").R(
+				b.Wrap(func() {
+					for i, name := range source.SynthPresetNames() {
+						attrs := []string{"value", strconv.Itoa(i)}
+						if i == synthPreset {
+							attrs = append(attrs, "selected", "selected")
+						}
+						b.Option(attrs...).T(name)
+					}
+				}),
+			),
 			slider(b, "src", ch.ID, "synth.level", "Lvl", -60, 0, 1, synthLevel, ""),
 		),
 		// SoundFont sub-controls: bank + instrument selects and a level trim.

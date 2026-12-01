@@ -8,8 +8,10 @@ import (
 	"github.com/rohanthewiz/go-daw/dsp"
 )
 
-// PolySynth is a polyphonic piano-style synth driven by note-on/off events
-// from the web UI (virtual piano). It follows the project's realtime contract:
+// PolySynth is a polyphonic additive synth driven by note-on/off events
+// from the web UI (virtual piano). Its timbre comes from a preset table
+// (synthpresets.go: piano by default, plus organ, pad, bell, …); each voice
+// latches its preset at note-on. It follows the project's realtime contract:
 // the audio thread never allocates, locks, or logs, so all note events travel
 // through a fixed-size lock-free ring — HTTP handlers produce, Read consumes.
 //
@@ -31,6 +33,12 @@ const (
 	// bits 0..8 and 16..31), so pedal events ride the same ring as notes and
 	// ordering between "lift keys" and "lift pedal" is preserved.
 	synthEvPedal = 1 << 9
+
+	// synthEvPreset flags a timbre-preset change; the low byte carries the
+	// preset index. Riding the ring (rather than a bare atomic the audio
+	// thread polls) keeps it ordered with notes: "switch to organ, then play
+	// C" can never sound the C with the old preset.
+	synthEvPreset = 1 << 10
 )
 
 // Voice envelope states. A piano has no sustain segment: the note decays
@@ -43,22 +51,41 @@ const (
 )
 
 type voice struct {
-	state int
-	note  int
-	held  bool // true until note-off; lets release target only held voices
+	state  int
+	note   int
+	preset int  // index into synthPresets this voice was struck with
+	held   bool // true until note-off; lets release target only held voices
 	// sustained marks a key released while the pedal was down: the release is
 	// deferred until pedal-up, and the note keeps its natural decay meanwhile —
 	// exactly what a damper pedal does on a real piano.
 	sustained bool
 
-	phase float64 // 0..1 cycle position, survives blocks (no phase clicks)
-	inc   float64 // phase increment per sample (freq / sampleRate)
-	env   float64 // current envelope level 0..1
-	vel   float64 // strike velocity 0..1, scales amplitude
-	gl,gr float64 // per-voice constant-power pan gains (low notes lean left)
+	// Additive partials. Each partial owns its phase accumulator because
+	// presets may use inharmonic ratios (bell, detuned pad pairs): deriving
+	// partial k as sin(k·phase) from one shared phase only works for integer
+	// ratios, and wrapping a shared phase at 1 would put a discontinuity in
+	// every non-integer partial once per cycle. Phases survive across blocks
+	// and across re-strikes/steals, so a voice never restarts mid-waveform.
+	n     int                       // partials in use: the preset's count, cut at Nyquist
+	phase [synthMaxPartials]float64 // 0..1 cycle position per partial
+	inc   [synthMaxPartials]float64 // phase increment per sample (ratio·freq / sampleRate)
+	amp   [synthMaxPartials]float64 // normalized partial amplitude, latched from the preset
+	pEnv  [synthMaxPartials]float64 // per-partial brightness envelope 0..1 (see partialDef.damp)
+	pCoef [synthMaxPartials]float64 // per-sample multiplier for pEnv; 1 = undamped
 
-	decayCoef float64 // per-voice: high notes decay faster, like real strings
-	age       uint64  // monotonic note-on counter for oldest-voice stealing
+	env    float64 // current envelope level 0..1
+	vel    float64 // strike velocity 0..1, scales amplitude
+	gl, gr float64 // per-voice constant-power pan gains (low notes lean left)
+
+	// Envelope coefficients are per voice, latched from the preset at
+	// note-on: a preset change only affects notes struck afterwards (like a
+	// program change on a hardware synth), so a sounding note never changes
+	// character mid-ring.
+	attackStep  float64 // linear attack increment per sample
+	decayCoef   float64 // exponential approach to sustain; high notes decay faster when key-tracked
+	sustain     float64 // level the decay settles at while held (0 = percussive)
+	releaseCoef float64 // exponential release after note-off
+	age         uint64  // monotonic note-on counter for oldest-voice stealing
 }
 
 type PolySynth struct {
@@ -71,25 +98,35 @@ type PolySynth struct {
 	head atomic.Uint64 // consumer (audio thread) read index
 	tail atomic.Uint64 // producer write index
 
+	// preset mirrors the last requested timbre preset for snapshots/UI —
+	// display state only. The authoritative copy is curPreset, which the
+	// audio thread updates when it drains the matching ring event, so the
+	// two can disagree for at most one block.
+	preset atomic.Int32
+
 	voices    [synthVoices]voice
 	ageCtr    uint64 // audio-thread only
 	pedalDown bool   // audio-thread only; current damper-pedal state
+	curPreset int    // audio-thread only; preset latched by the next note-on
 
-	sampleRate  float64
-	attackStep  float64 // linear attack: ~3 ms to full level, fast like a hammer strike
-	releaseCoef float64 // exponential release: -60 dB in ~150 ms after note-off
+	sampleRate float64
 }
 
 // NewPolySynth allocates the whole voice pool up front so Read never allocates.
+// It starts on preset 0 (piano); see SetPreset. Envelope coefficients are no
+// longer fixed here because they now come from the preset each voice latches.
 func NewPolySynth(sampleRate, levelDB float64) *PolySynth {
 	p := &PolySynth{
 		LevelDB:    dsp.NewParam(levelDB),
 		sampleRate: sampleRate,
-		attackStep: 1 / (0.003 * sampleRate),
-		// exp coef c such that c^(t*sr) = 10^-3 (-60 dB) after t seconds.
-		releaseCoef: math.Pow(10, -3/(0.15*sampleRate)),
 	}
 	return p
+}
+
+// expCoef returns the per-sample multiplier c such that c^(t·sr) = 10^-3,
+// i.e. an exponential segment that falls 60 dB in t seconds.
+func expCoef(t, sampleRate float64) float64 {
+	return math.Pow(10, -3/(t*sampleRate))
 }
 
 // packNote encodes an event in one uint64: note in bits 0..7, on-flag in
@@ -133,6 +170,22 @@ func (p *PolySynth) Sustain(down bool) {
 	p.push(ev)
 }
 
+// SetPreset queues a timbre change (index into SynthPresetNames). Control
+// plane. Out-of-range indices are ignored rather than clamped: an unknown
+// index most likely comes from a scene saved by a newer build, and keeping
+// the current sound beats guessing a neighbour. Only notes struck after the
+// change use the new preset.
+func (p *PolySynth) SetPreset(i int) {
+	if i < 0 || i >= len(synthPresets) {
+		return
+	}
+	p.preset.Store(int32(i))
+	p.push(uint64(i)&0xFF | synthEvPreset)
+}
+
+// Preset reports the last requested timbre preset (for snapshots/UI).
+func (p *PolySynth) Preset() int { return int(p.preset.Load()) }
+
 func (p *PolySynth) push(ev uint64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -164,6 +217,11 @@ func (p *PolySynth) drainEvents() {
 			p.setPedal(ev&1 != 0)
 			continue
 		}
+		if ev&synthEvPreset != 0 {
+			// Index was range-checked by SetPreset before it was queued.
+			p.curPreset = int(ev & 0xFF)
+			continue
+		}
 		note, on, vel := unpackNote(ev)
 		if on {
 			p.noteOnVoice(note, vel)
@@ -175,14 +233,28 @@ func (p *PolySynth) drainEvents() {
 }
 
 func (p *PolySynth) noteOnVoice(note int, vel float64) {
+	pre := &synthPresets[p.curPreset]
+
 	// Prefer re-striking a voice already sounding this note (avoids the same
 	// pitch piling up on two voices), then a free voice, then steal the oldest.
+	//
+	// Re-strike only reuses a voice of the *same* preset. A voice of another
+	// preset would have its partial mix swapped under a nonzero envelope —
+	// a waveform discontinuity, i.e. a click — so instead it is released to
+	// ring out in its own timbre while the new strike takes a fresh voice.
 	var v *voice
 	for i := range p.voices {
-		if p.voices[i].state != voiceIdle && p.voices[i].note == note {
-			v = &p.voices[i]
+		pv := &p.voices[i]
+		if pv.state == voiceIdle || pv.note != note {
+			continue
+		}
+		if pv.preset == p.curPreset {
+			v = pv
 			break
 		}
+		pv.held = false
+		pv.sustained = false
+		pv.state = voiceRelease
 	}
 	if v == nil {
 		for i := range p.voices {
@@ -205,24 +277,74 @@ func (p *PolySynth) noteOnVoice(note int, vel float64) {
 	if vel <= 0 {
 		vel = 0.8
 	}
+	fresh := v.state == voiceIdle
+	oldN := v.n
 	v.note = note
 	v.held = true
 	v.sustained = false // re-struck or stolen voice is key-held again, not pedal-held
 	v.vel = vel
-	v.inc = midiToFreq(note) / p.sampleRate
+	v.preset = p.curPreset
 	// Attack ramps from the voice's *current* envelope, so re-strikes and
 	// stolen voices glide up instead of snapping to zero (click-free).
 	v.state = voiceAttack
 	p.ageCtr++
 	v.age = p.ageCtr
 
-	// Piano-like decay: roughly 8 s at the bottom of the keyboard, halving
-	// every two octaves, so high notes ring shorter just like real strings.
-	decaySecs := 8 * math.Pow(0.5, float64(note-36)/24)
-	if decaySecs < 0.5 {
-		decaySecs = 0.5
+	// Key tracking: decay times are authored for C2 (MIDI 36) and halve
+	// every two octaves — roughly 8 s at the bottom of the keyboard for the
+	// piano, so high notes ring shorter just like real strings. The 1/16
+	// floor is the original piano's 0.5 s floor generalized per preset.
+	kt := 1.0
+	if pre.keyTrack {
+		kt = math.Pow(0.5, float64(note-36)/24)
 	}
-	v.decayCoef = math.Pow(10, -3/(decaySecs*p.sampleRate))
+	decaySecs := pre.decay * kt
+	if floor := pre.decay / 16; decaySecs < floor {
+		decaySecs = floor
+	}
+	v.attackStep = 1 / (pre.attack * p.sampleRate)
+	v.decayCoef = expCoef(decaySecs, p.sampleRate)
+	v.sustain = pre.sustain
+	v.releaseCoef = expCoef(pre.release, p.sampleRate)
+
+	// Latch the partials, cutting any that would land above 0.45·sr. A sine
+	// past Nyquist doesn't vanish, it folds back as an unrelated (often
+	// inharmonic, always unmusical) lower tone; the 10% margin also drops
+	// near-Nyquist partials, which are above hearing at 44.1/48 kHz anyway.
+	// Ratios are ascending (TestSynthPresetTable), so the first partial over
+	// the limit ends the list.
+	freq := midiToFreq(note)
+	limit := 0.45 * p.sampleRate
+	n := 0
+	for k := 0; k < pre.n; k++ {
+		f := pre.ratio[k] * freq
+		if f >= limit {
+			break
+		}
+		v.inc[k] = f / p.sampleRate
+		v.amp[k] = pre.amp[k]
+		v.pCoef[k] = 1
+		if pre.damp[k] > 0 {
+			v.pCoef[k] = expCoef(pre.damp[k]*kt, p.sampleRate)
+		}
+		n = k + 1
+	}
+	v.n = n
+
+	// Per-partial brightness. A fresh voice starts fully bright (its
+	// envelope is at 0, so nothing can click). A re-struck/stolen voice keeps
+	// its partially damped levels and the attack ramps them back up (see
+	// Read); partials it wasn't using before start from 0 so they fade in
+	// rather than appearing at full amplitude under a sounding envelope.
+	if fresh {
+		for k := 0; k < n; k++ {
+			v.pEnv[k] = 1
+		}
+	} else {
+		for k := oldN; k < n; k++ {
+			v.pEnv[k] = 0
+		}
+	}
 
 	// Slight constant-power stereo spread by pitch: low keys left, high keys
 	// right, like sitting at the instrument. ±0.4 keeps everything centered
@@ -282,7 +404,7 @@ func (p *PolySynth) Read(l, r []float32) int {
 		l[i], r[i] = 0, 0
 	}
 
-	amp := dsp.DBToLin(p.LevelDB.Get())
+	lvl := dsp.DBToLin(p.LevelDB.Get())
 
 	for vi := range p.voices {
 		v := &p.voices[vi]
@@ -292,36 +414,52 @@ func (p *PolySynth) Read(l, r []float32) int {
 		for i := range l {
 			switch v.state {
 			case voiceAttack:
-				v.env += p.attackStep
+				v.env += v.attackStep
 				if v.env >= 1 {
 					v.env = 1
 					v.state = voiceDecay
 				}
 			case voiceDecay:
-				v.env *= v.decayCoef
+				// Exponential approach to the sustain level. With sustain 0
+				// this reduces exactly to the original piano decay
+				// (env *= coef); with sustain 1 (organ) it holds at full.
+				v.env = v.sustain + (v.env-v.sustain)*v.decayCoef
 			case voiceRelease:
-				v.env *= p.releaseCoef
+				v.env *= v.releaseCoef
 			}
-			if v.env < 1e-4 { // below -80 dB: voice is done, park it
+			// Below -80 dB the voice is done: park it. Attack is exempt —
+			// a slow swell (the pad's 350 ms) starts with steps smaller than
+			// the threshold, and checking it there would park the voice on
+			// its very first sample.
+			if v.state != voiceAttack && v.env < 1e-4 {
 				v.state = voiceIdle
 				v.env = 0
 				break
 			}
 
-			// Four-harmonic additive tone. 1/f amplitude rolloff gives a
-			// warm, plucked-string timbre; 0.53 normalizes the harmonic sum
-			// (1 + .5 + .25 + .12 = 1.87) back to unity peak.
-			ph := 2 * math.Pi * v.phase
-			s := math.Sin(ph) + 0.5*math.Sin(2*ph) + 0.25*math.Sin(3*ph) + 0.12*math.Sin(4*ph)
-			s *= 0.53 * v.env * v.vel * amp
+			// Additive sum over the latched partials. During attack each
+			// partial's brightness ramps back toward 1 at the attack rate
+			// (a re-strike re-excites the damped overtones); afterwards it
+			// decays at its own rate, which is 1 (no change) for undamped
+			// partials.
+			attacking := v.state == voiceAttack
+			var s float64
+			for k := 0; k < v.n; k++ {
+				s += v.amp[k] * v.pEnv[k] * math.Sin(2*math.Pi*v.phase[k])
+				if attacking {
+					v.pEnv[k] = math.Min(1, v.pEnv[k]+v.attackStep)
+				} else {
+					v.pEnv[k] *= v.pCoef[k]
+				}
+				v.phase[k] += v.inc[k]
+				if v.phase[k] >= 1 {
+					v.phase[k] -= 1
+				}
+			}
+			s *= v.env * v.vel * lvl
 
 			l[i] += float32(s * v.gl)
 			r[i] += float32(s * v.gr)
-
-			v.phase += v.inc
-			if v.phase >= 1 {
-				v.phase -= 1
-			}
 		}
 	}
 	return len(l)

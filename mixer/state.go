@@ -140,6 +140,12 @@ type SourceState struct {
 	Drums   bool    `json:"drums,omitempty"`   // sfont: route notes to the GM percussion channel
 	DrumKit int     `json:"drumKit,omitempty"` // sfont: percussion kit program (GS numbering; 0 = Standard)
 	Loop    bool    `json:"loop,omitempty"`    // midi: restart the song when it ends
+
+	// Preset is the synth's timbre preset index (source.SynthPresetNames).
+	// Kept apart from Program because the two index unrelated tables — a GM
+	// program number means nothing to the additive synth. 0 (piano) doubles
+	// as "unset", so scenes saved before presets existed recall unchanged.
+	Preset int `json:"preset,omitempty"`
 }
 
 type ModuleState struct {
@@ -230,8 +236,9 @@ func captureSource(s source.Source) SourceState {
 	case *source.WavSource:
 		return SourceState{Type: "wav", Path: strings.TrimPrefix(src.Name(), "wav:")}
 	case *source.PolySynth:
-		// Note state is performance, not mix — only the level is scene-worthy.
-		return SourceState{Type: "synth", LevelDB: src.LevelDB.Get()}
+		// Note state is performance, not mix — only the level and the timbre
+		// preset are scene-worthy.
+		return SourceState{Type: "synth", LevelDB: src.LevelDB.Get(), Preset: src.Preset()}
 	case *source.SFSynth:
 		// Same reasoning as synth, plus the bank path and instrument so a
 		// recalled scene comes back with the exact same sound.
@@ -444,7 +451,15 @@ func (c *Console) SetChannelSource(ch *Channel, ss SourceState) error {
 			// headroom for chords — 16 voices at full level would clip hard.
 			level = -12
 		}
-		ch.SetSource(source.NewPolySynth(c.SampleRate, level))
+		ps := source.NewPolySynth(c.SampleRate, level)
+		if ss.Preset != 0 {
+			// Queued through the event ring like sfont's drums toggle, so it
+			// drains on the first Read before any note can arrive. An index
+			// this build doesn't know (a scene from a newer one) is ignored
+			// by SetPreset: the channel plays piano rather than going silent.
+			ps.SetPreset(ss.Preset)
+		}
+		ch.SetSource(ps)
 	case "wav":
 		ws, err := source.LoadWav(ss.Path, c.SampleRate)
 		if err != nil {

@@ -218,6 +218,16 @@ func (srv *Server) sourceParamHandler(ctx rweb.Context) error {
 		switch req.Name {
 		case "synth.level":
 			src.LevelDB.Set(mixer.ClampSourceLevel(req.Value))
+		case "synth.preset":
+			// Live like sfont.program: queued through the synth's event ring
+			// and latched per note-on, so sounding notes keep their timbre.
+			// Range-checked here (SetPreset silently ignores bad indices,
+			// which suits scene recall but would hide a client bug).
+			i := int(req.Value)
+			if i < 0 || i >= len(source.SynthPresetNames()) {
+				return fail(ctx, serr.New("synth preset out of range", "preset", strconv.Itoa(i)), 400)
+			}
+			src.SetPreset(i)
 		default:
 			return fail(ctx, serr.New("unknown source parameter", "param", req.Name), 400)
 		}

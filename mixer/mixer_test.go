@@ -261,6 +261,54 @@ func TestSceneRoundTrip(t *testing.T) {
 	}
 }
 
+// TestSceneRoundTripSynthPreset: the synth's timbre preset survives
+// Snapshot → ApplyScene, an old scene with no preset field recalls as piano,
+// and an index this build doesn't know degrades to piano instead of leaving
+// the channel silent.
+func TestSceneRoundTripSynthPreset(t *testing.T) {
+	names := source.SynthPresetNames()
+	organ := -1
+	for i, n := range names {
+		if n == "organ" {
+			organ = i
+		}
+	}
+	if organ <= 0 {
+		t.Fatal("test needs a non-default \"organ\" preset")
+	}
+
+	a := NewConsole(2, 1, testRate, testBlock)
+	if err := a.SetChannelSource(a.Channels[0], SourceState{Type: "synth", Preset: organ}); err != nil {
+		t.Fatal(err)
+	}
+	want := a.Snapshot()
+	if want.Channels[0].Source.Preset != organ {
+		t.Fatalf("snapshot preset %d, want %d", want.Channels[0].Source.Preset, organ)
+	}
+
+	b := NewConsole(2, 1, testRate, testBlock)
+	if err := b.ApplyScene(want); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.Snapshot().Channels[0].Source.Preset; got != organ {
+		t.Fatalf("recalled preset %d, want %d", got, organ)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		preset int
+	}{{"pre-preset scene", 0}, {"unknown index", len(names) + 5}} {
+		c := NewConsole(2, 1, testRate, testBlock)
+		if err := c.SetChannelSource(c.Channels[0], SourceState{Type: "synth", Preset: tc.preset}); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		ps, isSynth := c.Channels[0].Source().(*source.PolySynth)
+		if !isSynth || ps.Preset() != 0 {
+			t.Fatalf("%s: want a synth on piano (0), got %T", tc.name, c.Channels[0].Source())
+		}
+	}
+}
+
 // Compile-time check that the test double satisfies the real interface.
 var _ source.Source = (*poisonSource)(nil)
 

@@ -388,6 +388,12 @@
         body.path = bankSel.value;
         body.program = progSel ? parseInt(progSel.value, 10) : 0;
       }
+      if (type === "synth") {
+        // Carry the preset select into the install, mirroring sfont's
+        // program: a preset picked before switching the source isn't lost.
+        var presetSel = document.querySelector('select[data-role="synth-preset"][data-id="' + id + '"]');
+        body.preset = presetSel ? parseInt(presetSel.value, 10) : 0;
+      }
       if (type === "midi") {
         // Same immediate-install contract: the midi option is disabled unless
         // both a bank and at least one song exist, so the selects have values.
@@ -420,6 +426,12 @@
         drums: sfDrums ? sfDrums.checked : false,
         drumKit: sfKit ? parseInt(sfKit.value, 10) : 0,
       }).then(function (r) { if (r.ok) location.reload(); });
+    }
+    // Synth preset switch is live like sfont-program: it rides the synth's
+    // event ring and applies to the next note struck, so no rebuild/reload.
+    if (el.dataset.role === "synth-preset") {
+      post("/api/channel/" + el.dataset.id + "/source-param",
+        { name: "synth.preset", value: parseInt(el.value, 10) });
     }
     if (el.dataset.role === "sfont-program") {
       post("/api/channel/" + el.dataset.id + "/source-param",

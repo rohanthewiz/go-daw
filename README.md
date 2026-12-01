@@ -21,7 +21,7 @@ A web-controlled digital audio workstation / mixing console in Go for macOS.
 - **Audio module plugins**: builtin registry (tremolo, delay) plus external Go plugins loaded from `plugins/*.so`. Parameter UIs are auto-generated from module metadata.
 - **Grouping**: route any channel to a group bus (group gain/mute) or direct to master.
 - **Digital memory**: named scenes snapshot the entire console to bytdb (pure-Go embedded DB); recall live without stopping audio. Plus master-bus recording to `recordings/*.wav`.
-- **Virtual piano**: 25-key on-screen keyboard driving a polyphonic synth on any channel — playable by mouse/touch (strike position = velocity), computer keyboard (tracker layout, Z/X octave), or a hardware MIDI keyboard via Web MIDI (device picker, hot-plug, stuck-note panic on unplug).
+- **Virtual piano**: 25-key on-screen keyboard driving a polyphonic additive synth (eight timbre presets: piano, e.piano, organ, pad, pluck, bell, flute, reed) on any channel — playable by mouse/touch (strike position = velocity), computer keyboard (tracker layout, Z/X octave), or a hardware MIDI keyboard via Web MIDI (device picker, hot-plug, stuck-note panic on unplug).
 - **Piano tutorial**: built-in guided lessons served from `/api/lessons` — scales, first melodies (Mary Had a Little Lamb, Twinkle Twinkle, Ode to Joy), and chord progressions. Target keys get amber guide rings, wrong notes flash red and are counted, chord steps require the full set held at once, and **Listen** plays the lesson through the synth. Any input route (mouse, keys, MIDI) can answer.
 - **Getting-started tour**: a 34-step guided walk over the live console, served
   from `/api/tour` and launched by **◈ Tour** in the transport bar (it opens

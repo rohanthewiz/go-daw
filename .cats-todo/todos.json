@@ -7,6 +7,14 @@
     "created": "2026-07-31T07:48:20.682622-05:00"
   },
   {
+    "id": "d87748e8046b72ff",
+    "title": "N-003 More waveform/timbre presets for `PolySynth` (still a fixed…",
+    "prompt": "Next list item N-003 (ai_docs/todo/next-list.md):\n\nMore waveform/timbre presets for `PolySynth` (still a fixed four-harmonic\nadditive tone, `audio/source/polysynth.go`). Partly overtaken: the SoundFont\nsource (`sfont`) now gives 128 GM programs, so this only matters for the\nzero-asset synth.",
+    "done": true,
+    "created": "2026-12-01T10:55:54.217778-06:00",
+    "doneAt": "2026-12-01T10:55:54.224066-06:00"
+  },
+  {
     "id": "ad765dc8d8bd11ce",
     "title": "N-002 Velocity curve setting for the virtual piano / Web MIDI inp…",
     "prompt": "Next list item N-002 (ai_docs/todo/next-list.md):\n\nVelocity curve setting for the virtual piano / Web MIDI input (today:\n`velFromEvent` strike height and MIDI `v/127`, both linear).",

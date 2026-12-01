@@ -223,14 +223,14 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
-- **N-054** · raised `2026-1201-BATCH5` · closed 2026-12-01, 2026-1201-BATCH5
+- **N-054** · raised `2026-1201-1152-n045-n052-n044-n054-dsp-rate-denormals-a11y-sliders` · closed 2026-12-01, 2026-1201-1152-n045-n052-n044-n054-dsp-rate-denormals-a11y-sliders
   Log sliders render their exact fractional position (`logPos` returns
   float64; `logAttrs` with `step="any"`), module linear sliders use
   `step="any"` instead of a 1% step, and the freq readout switches to kHz
   at what prints as 1000 (Go and JS). Headless: all 272 sliders read back
   the same value text after a no-op input (was 41 mismatches); real arrow
   keys (new `shot.mjs --key`) move a log slider 1% per press.
-- **N-044** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH5
+- **N-044** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1152-n045-n052-n044-n054-dsp-rate-denormals-a11y-sliders
   Every slider, fader and section toggle has an `aria-label` naming where it
   is and what it sets (`ariaName`: "Channel 3 EQ mid frequency", "Group 2
   fader", "Channel 1 gate"), and sliders carry `aria-valuetext` (readout +
@@ -241,13 +241,13 @@ Closures before this file existed live in the session docs' bodies.
   `TestAccessibleNames`, `TestValueText`; headless: 272 sliders all named,
   JS value text equals the server's on all 166 exactly-positioned ones, Space
   pedals from a slider but not from MUTE or a toggle. Found N-054.
-- **N-052** · raised `2026-1201-1117-n032-n024-n040-ui-harness-countin-rweb` · closed 2026-12-01, 2026-1201-BATCH5
+- **N-052** · raised `2026-1201-1117-n032-n024-n040-ui-harness-countin-rweb` · closed 2026-12-01, 2026-1201-1152-n045-n052-n044-n054-dsp-rate-denormals-a11y-sliders
   The `.src-*` rows are flex items of `.src-row`, and their automatic
   min-width (min-content, which counts the range input's ~129px intrinsic
   width) held them at 215px in a 158px row. `min-width 0` on them. Checked
   in headless Chrome: no control in any strip ends past its strip edge, and
   the osc/synth readouts (hidden off the edge before) now show.
-- **N-045** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH5
+- **N-045** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1152-n045-n052-n044-n054-dsp-rate-denormals-a11y-sliders
   Gate detector coefficients are c^(48000/fs) of the tuned 48 kHz values
   (same time constants at any rate, bit-identical at 48 kHz); the recorder
   ring is sized by time (`ringSlackSeconds` 2.5, still 1<<18 at 44.1/48

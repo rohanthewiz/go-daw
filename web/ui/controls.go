@@ -210,6 +210,10 @@ func valueText(v float64, param, unit string) string {
 	if unit != "" {
 		return ro + " " + unit
 	}
+	if lastSegment(param) == "position" {
+		// The crossfade position (cross_fader): how far toward B (N-026).
+		return strconv.Itoa(int(math.Round(v*100))) + "% toward B"
+	}
 	switch paramKind(param) {
 	case "pan":
 		switch ro[0] {

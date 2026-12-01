@@ -71,6 +71,8 @@ func MixerPage(d PageData) string {
 				),
 			),
 
+			// Only renders while a cross_fader insert exists (N-026).
+			element.RenderComponents(b, CrossfaderPanel{Console: d.Console}),
 			element.RenderComponents(b, PianoPanel{Console: d.Console}),
 			element.RenderComponents(b, TutorialPanel{CountIn: d.TutCountIn}),
 

@@ -49,10 +49,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   Split the count-in toggle "if desired": Listen keeps its count-in while Start
   obeys the setting (one line at the `countIn()` gate).
 
-- **N-026** · raised `2026-0731-1747-bass-xpander-cross-fader-plugins` · value low
-  Dedicated crossfader UI control (big horizontal fader) instead of the
-  auto-generated module slider.
-
 - **N-027** · raised `2026-0808-1332-getting-started-tour` · value low
   Per-section tour state if the tour ever gains chapters worth re-running;
   `tour.seen` is one global flag, which the doc judged right for now.
@@ -186,6 +182,17 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-026** · raised `2026-0731-1747-bass-xpander-cross-fader-plugins` · closed 2026-12-01, 2026-1201-BATCH9
+  `CrossfaderPanel` (between console and piano, only while a cross_fader
+  exists): a wide DJ-style fader for the shared position, with A/B ends
+  listing the channels on each side by their Side param. It carries the
+  first instance's data attributes, so sendParam posts it and pushes move
+  it; `applyCtl` now updates every control for a param, and new
+  `mirrorControl` moves same-tab twins (the echo is skipped by key). The
+  strip's module slider stays. `aria-valuetext` "60% toward B".
+  `TestCrossfaderPanel`; headless with the real plugin: drag reaches the
+  server and both strips, strip drag mirrors to the panel, another tab's
+  change follows, Side moves names between ends; screenshot checked.
 - **N-033** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-1212-n022-n033-lesson-stats-solo-bus
   AFL solo, as a "solo bus" on a desk: `Channel.Solo` sends a channel's
   post-fader output to `mixer.SoloBus` (own safety limiter); while any solo

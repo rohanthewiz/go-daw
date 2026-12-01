@@ -421,6 +421,9 @@ func modSlider(b *element.Builder, chID int, modName string, modIdx int, mid uin
 		"data-idx", strconv.Itoa(modIdx),
 		"data-mid", strconv.FormatUint(mid, 10),
 		"data-param", esc(spec.ID),
+		// The module's registry name, so app.js can find a type's params
+		// across strips (the crossfader panel reads cross_fader Sides).
+		"data-module", esc(modName),
 		// N-044: named by channel, module and param; spoken with the
 		// module's declared unit (data-unit lets app.js keep it on update).
 		"aria-label", esc("Channel " + strconv.Itoa(chID) + " " + modName + " " + spec.Name),

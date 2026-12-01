@@ -200,6 +200,7 @@
     var name = String(param || "");
     var dot = name.lastIndexOf(".");
     if (dot >= 0) name = name.slice(dot + 1);
+    if (name === "position") return Math.round(v * 100) + "% toward B"; // crossfade (N-026)
     switch (name) {
       case "pan":
         if (ro === "C") return "center";
@@ -242,7 +243,10 @@
   function sendParam(el) {
     var t = el.dataset.target, id = el.dataset.id, param = el.dataset.param;
     var value = el.type === "checkbox" ? (el.checked ? 1 : 0) : sliderValue(el);
-    if (el.type === "range") updateReadout(el, value);
+    if (el.type === "range") {
+      updateReadout(el, value);
+      mirrorControl(el, value);
+    }
 
     // Inserts are keyed by instance ID (data-mid, N-043), not position.
     var key = ctlKey(t, id, el.dataset.mid || el.dataset.idx || "", param);
@@ -270,6 +274,21 @@
       if (req && el.type === "checkbox") {
         req.then(function (r) { if (!r.ok) el.checked = !value; });
       }
+    });
+  }
+
+  // mirrorControl moves this tab's other controls for the same param along
+  // with el (N-026: the crossfader panel and the strip's cross_fader
+  // position slider). Other tabs get the server's push, but this tab skips
+  // its own echo by key, so its twins would otherwise stay put.
+  function mirrorControl(el, value) {
+    var sel = '[data-target="' + el.dataset.target + '"][data-param="' + CSS.escape(el.dataset.param) + '"]';
+    if (el.dataset.id) sel += '[data-id="' + el.dataset.id + '"]';
+    if (el.dataset.mid) sel += '[data-mid="' + el.dataset.mid + '"]';
+    document.querySelectorAll(sel).forEach(function (o) {
+      if (o === el || o.type !== "range") return;
+      o.value = sliderPos(o, value);
+      updateReadout(o, value);
     });
   }
 
@@ -2263,16 +2282,40 @@
     var sel = '[data-target="' + c.t + '"][data-param="' + CSS.escape(c.p) + '"]';
     if (c.t !== "master") sel += '[data-id="' + id + '"]';
     if (c.t === "mod") sel += (c.mid ? '[data-mid="' : '[data-idx="') + idx + '"]';
-    el = document.querySelector(sel);
-    if (!el || el === heldEl) return;
-    if (el.type === "checkbox") {
-      el.checked = c.v >= 0.5;
-      if (c.p === "sfont.drums") paintDrumLabels(); // no change event fires here
-    } else if (el.type === "range") {
-      el.value = sliderPos(el, c.v);
-      updateReadout(el, c.v);
-    }
+    // Every match, not the first: a param can have more than one control
+    // (the crossfader panel mirrors a strip's cross_fader position, N-026).
+    document.querySelectorAll(sel).forEach(function (el) {
+      if (el === heldEl) return;
+      if (el.type === "checkbox") {
+        el.checked = c.v >= 0.5;
+        if (c.p === "sfont.drums") paintDrumLabels(); // no change event fires here
+      } else if (el.type === "range") {
+        el.value = sliderPos(el, c.v);
+        updateReadout(el, c.v);
+      }
+    });
+    if (c.t === "mod" && c.p === "side") paintXfadeSides();
   }
+
+  // paintXfadeSides relists which channels ride each end of the crossfader
+  // panel (N-026) from the strips' cross_fader Side sliders: < 0.5 is A.
+  function paintXfadeSides() {
+    var a = document.getElementById("xf-a"), b = document.getElementById("xf-b");
+    if (!a || !b) return;
+    var sideA = [], sideB = [];
+    document.querySelectorAll('input[data-module="cross_fader"][data-param="side"]').forEach(function (el) {
+      var strip = el.closest(".strip");
+      var nameEl = strip && strip.querySelector(".strip-name");
+      var name = nameEl ? nameEl.textContent : "Ch " + el.dataset.id;
+      (sliderValue(el) >= 0.5 ? sideB : sideA).push(name);
+    });
+    a.textContent = sideA.join(", ") || "—";
+    b.textContent = sideB.join(", ") || "—";
+  }
+  document.addEventListener("input", function (e) {
+    var t = e.target;
+    if (t.dataset && t.dataset.module === "cross_fader" && t.dataset.param === "side") paintXfadeSides();
+  });
 
   // sliderPos is sliderValue's inverse: the position a range input needs to
   // show value v (log sliders run 0..1000 between data-min and data-max).

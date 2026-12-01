@@ -3,10 +3,12 @@ package source
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"weak"
 
 	"github.com/rohanthewiz/go-daw/dsp"
 	"github.com/rohanthewiz/serr"
@@ -96,19 +98,39 @@ type SFSynth struct {
 // bankCache shares loaded SoundFonts across channels. A bank is immutable
 // after parsing (meltysynth only reads it), and the big ones are 100-200 MB
 // of sample data — three channels playing MuseScore_General must not triple
-// that. The cache is process-lifetime by design: banks are few and reused,
-// so eviction would only add complexity.
+// that.
+//
+// Entries are weak pointers (N-048). The cache used to hold every bank ever
+// loaded for the life of the process, so trying three banks on one channel
+// kept ~400 MB resident after two of them were gone. Now the strong
+// references are the ones that matter: each SFSynth/MidiPlayer's meltysynth
+// Synthesizer holds its *SoundFont. While any channel plays a bank, a lookup
+// returns the shared copy; once the last one is swapped out, the bank is
+// garbage and the GC frees it, with no refcounting or eviction hooks in the
+// source-swap paths. A bank re-selected before the next GC is still a hit.
+//
+//	channel 4 source ──► SFSynth ──► Synthesizer ──► *SoundFont  (strong)
+//	bankCache["…/GeneralUser-GS.sf2"] ─ ─ ─ weak ─ ─ ─┘
+//
+// runtime.AddCleanup removes a collected bank's map entry, so the map only
+// names banks that may still be in memory. BankDrumKits reads through the
+// same cache; the page only asks about banks a channel is using
+// (drumKitOptions gets "" otherwise), so a render never reparses a bank
+// nothing holds.
 var (
 	bankMu    sync.Mutex
-	bankCache = map[string]*meltysynth.SoundFont{}
+	bankCache = map[string]weak.Pointer[meltysynth.SoundFont]{}
 )
 
 func loadBank(path string) (*meltysynth.SoundFont, error) {
 	key := filepath.Clean(path)
 	bankMu.Lock()
 	defer bankMu.Unlock()
-	if sf, hit := bankCache[key]; hit {
-		return sf, nil
+	if wp, hit := bankCache[key]; hit {
+		if sf := wp.Value(); sf != nil {
+			return sf, nil
+		}
+		delete(bankCache, key) // collected: no source held it any more
 	}
 	f, err := os.Open(key)
 	if err != nil {
@@ -119,8 +141,30 @@ func loadBank(path string) (*meltysynth.SoundFont, error) {
 	if err != nil {
 		return nil, serr.Wrap(err, "msg", "parsing SoundFont", "path", key)
 	}
-	bankCache[key] = sf
+	bankCache[key] = weak.Make(sf)
+	// The cleanup gets only the key: capturing sf would keep it reachable
+	// forever. It checks the entry is still dead before deleting, since a
+	// later load of the same path may have put a live bank there.
+	runtime.AddCleanup(sf, dropCollectedBank, key)
 	return sf, nil
+}
+
+// dropCollectedBank removes key's cache entry if its bank has been
+// collected. Runs on the runtime's cleanup goroutine.
+func dropCollectedBank(key string) {
+	bankMu.Lock()
+	defer bankMu.Unlock()
+	if wp, ok := bankCache[key]; ok && wp.Value() == nil {
+		delete(bankCache, key)
+	}
+}
+
+// bankCached reports whether the cache still names path (tests).
+func bankCached(path string) bool {
+	bankMu.Lock()
+	defer bankMu.Unlock()
+	_, ok := bankCache[filepath.Clean(path)]
+	return ok
 }
 
 // sfDrumBank is the SF2 bank number reserved for percussion presets. meltysynth

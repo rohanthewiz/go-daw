@@ -3,8 +3,11 @@ package source
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
+	"weak"
 )
 
 // testBank returns a real .sf2 from the repo's soundbanks folder, or skips.
@@ -280,5 +283,48 @@ func TestSFSynthBankCache(t *testing.T) {
 	}
 	if a.synth.SoundFont != b.synth.SoundFont {
 		t.Fatal("expected both synths to share the cached SoundFont instance")
+	}
+}
+
+// TestBankCacheReleasesUnusedBanks (N-048): the cache must not keep a bank
+// alive on its own. While a synth plays it, every lookup (and a GC) returns
+// the same shared copy; once no source holds it, the GC frees it and the
+// cache entry goes with it, so a 30-200 MB sample set isn't pinned for the
+// life of the process after its channel moved on.
+func TestBankCacheReleasesUnusedBanks(t *testing.T) {
+	bank := testBank(t)
+	a, err := NewSFSynth(bank, 48000, -6, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	runtime.GC()
+	b, err := NewSFSynth(bank, 48000, -6, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.synth.SoundFont != b.synth.SoundFont {
+		t.Fatal("a bank in use was evicted by GC: two synths got separate copies")
+	}
+
+	w := weak.Make(a.synth.SoundFont)
+	a, b = nil, nil
+	_, _ = a, b
+	deadline := time.Now().Add(5 * time.Second)
+	for (w.Value() != nil || bankCached(bank)) && time.Now().Before(deadline) {
+		runtime.GC()
+		time.Sleep(10 * time.Millisecond) // cleanups run on their own goroutine
+	}
+	if w.Value() != nil {
+		t.Fatal("bank still in memory with no synth holding it: the cache pins it")
+	}
+	if bankCached(bank) {
+		t.Fatal("collected bank still has a cache entry")
+	}
+
+	// And it loads again on demand.
+	c, err := NewSFSynth(bank, 48000, -6, 0)
+	if err != nil || c.synth.SoundFont == nil {
+		t.Fatalf("reload after eviction: %v", err)
 	}
 }

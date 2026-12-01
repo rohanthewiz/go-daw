@@ -581,16 +581,59 @@
       if (tutActive) guideStep();
     }
 
+    // -- velocity curve --
+    // piano.go renders the curve table as data-gamma / data-fixed on each
+    // <option>; this block only evaluates the selected one. It is applied by
+    // the two producers that actually measure touch (strike height, MIDI
+    // velocity). Computer keys (0.8) and lesson playback (0.7) send constants
+    // and bypass it: a curve over a constant would just be a hidden volume
+    // knob that moves when the player changes their touch setting.
+    var velSel = document.getElementById("vel-curve");
+
+    // VEL_FLOOR is the softest real MIDI strike (1/127). Both synths read a
+    // velocity <= 0 as "no pressure data" and substitute a solid 0.8, so a
+    // hard curve that rounded a whisper to 0 would make the lightest touch
+    // play loud — exactly backwards. Clamping here keeps every shaped strike
+    // strictly positive.
+    var VEL_FLOOR = 1 / 127;
+
+    function shapeVel(v) {
+      var o = velSel && velSel.options[velSel.selectedIndex];
+      if (!o) return v;
+      var out = o.dataset.fixed !== undefined
+        ? parseFloat(o.dataset.fixed)
+        : Math.pow(v, parseFloat(o.dataset.gamma || "1"));
+      return Math.min(1, Math.max(VEL_FLOOR, out));
+    }
+
+    if (velSel) {
+      // Restore the per-browser choice (same convention as "midi-in"). An
+      // unknown key (a curve renamed or removed since it was saved) leaves
+      // selectedIndex at -1, so fall back to the first option, which
+      // piano.go guarantees is linear.
+      try {
+        var savedCurve = localStorage.getItem("vel-curve");
+        if (savedCurve) {
+          velSel.value = savedCurve;
+          if (velSel.selectedIndex < 0) velSel.selectedIndex = 0;
+        }
+      } catch (_) {}
+      velSel.addEventListener("change", function () {
+        try { localStorage.setItem("vel-curve", velSel.value); } catch (_) {}
+      });
+    }
+
     // -- mouse / touch: press, release, and glissando (drag across keys) --
 
     var pointerNotes = {}; // pointerId -> sounding MIDI note
 
     function velFromEvent(e, el) {
       // Strike position as velocity: clicking low on the key plays louder,
-      // mirroring how far a real key travels.
+      // mirroring how far a real key travels. The raw 0.35..1 span is then
+      // run through the player's velocity curve like MIDI input is.
       var r = el.getBoundingClientRect();
       var y = (e.clientY - r.top) / r.height;
-      return Math.min(1, Math.max(0.2, 0.35 + 0.65 * y));
+      return shapeVel(Math.min(1, Math.max(0.2, 0.35 + 0.65 * y)));
     }
 
     pianoKeys.addEventListener("pointerdown", function (e) {
@@ -690,7 +733,7 @@
     });
 
     // -- Web MIDI: a hardware keyboard is just another producer of the same
-    // noteOn/noteOff calls the on-screen keys make, so velocity mapping, key
+    // noteOn/noteOff calls the on-screen keys make, so the velocity curve, key
     // lighting, and channel routing are all shared. Notes deliberately skip
     // debounced() for the same reason on-screen notes do. --
 
@@ -723,7 +766,7 @@
         // optimization), so both spellings must release the note.
         if (status === 0x90 && vel > 0) {
           midiHeld[note] = true;
-          noteOn(note, vel / 127);
+          noteOn(note, shapeVel(vel / 127));
         } else if (status === 0x80 || (status === 0x90 && vel === 0)) {
           if (midiHeld[note]) {
             delete midiHeld[note];

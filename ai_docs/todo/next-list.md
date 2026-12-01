@@ -34,10 +34,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
 
 ## Open
 
-- **N-002** · raised `2026-0729-1451-virtual-piano` · value low
-  Velocity curve setting for the virtual piano / Web MIDI input (today:
-  `velFromEvent` strike height and MIDI `v/127`, both linear).
-
 - **N-003** · raised `2026-0729-1451-virtual-piano` · value low
   More waveform/timbre presets for `PolySynth` (still a fixed four-harmonic
   additive tone, `audio/source/polysynth.go`). Partly overtaken: the SoundFont
@@ -211,7 +207,9 @@ defect.
 - **N-009** · raised `2026-0729-1545-web-midi` · value low
   Web MIDI with a physical keyboard: permission prompt, hot-plug, velocity-0
   note-off, CC64 pedal, and `midiPanic()` on unplug mid-chord. Never run on
-  hardware.
+  hardware. Since raised: the `Vel:` curves (N-002) also shape MIDI velocity.
+  Check that soft (v^0.6) and hard (v^1.7) feel right on a real keybed; both
+  exponents are judgment calls, never tuned on a controller.
 
 - **N-014** · raised `2026-0729-1927-piano-tutorial` · value low
   Live tutorial play-through in a browser (Start and Listen). Since raised, the
@@ -291,6 +289,10 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-002** · raised `2026-0729-1451-virtual-piano` · closed 2026-12-01, 2026-1201-1052-velocity-curve
+  A `Vel:` select in the piano header (linear / soft v^0.6 / hard v^1.7 /
+  fixed 0.8) shapes strike height and MIDI velocity in the browser, saved per
+  browser in localStorage `vel-curve`.
 - **N-037** · raised `2026-0731-1716-metronome-bpm-persist` · closed 2026-11-18, 2026-1118-0719-reliability-pass
   Persist metronome beats-per-bar (`metro.beats` setting, server-rendered
   select). Done in `c18857b`, a commit with no session doc; found during the

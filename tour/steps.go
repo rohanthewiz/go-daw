@@ -532,6 +532,9 @@ var builtin = []Step{
 			"green once it is bound. Hot-plug works both ways, velocity and the sustain " +
 			"pedal come through, and unplugging mid-note releases everything that device " +
 			"was holding rather than leaving a note ringing.",
+		Tip: "The Vel picker beside it sets the velocity curve for MIDI and on-screen " +
+			"keys alike: Soft if quiet playing comes out too quiet, Hard if everything " +
+			"comes out loud, Fixed to ignore touch.",
 	},
 
 	// ---- lessons ----

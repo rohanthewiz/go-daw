@@ -35,6 +35,47 @@ var pianoHints = []string{
 	"k", "o", "l", "p", ";", // into the second octave
 }
 
+// velCurve is one choice in the piano's velocity-curve select. A curve
+// reshapes a normalized strike velocity v (0..1) on its way to the synth:
+//
+//	out = v^Gamma    Gamma 1 = linear, < 1 = soft, > 1 = hard
+//	out = Fixed      when Fixed > 0, touch is ignored entirely
+//
+// A power curve keeps both endpoints pinned (0→0, 1→1), so changing curve
+// never alters the loudest note, only how much effort it takes to get there:
+//
+//	v      linear   soft (v^0.6)   hard (v^1.7)
+//	0.25   0.25     0.44           0.09
+//	0.50   0.50     0.66           0.31
+//	0.75   0.75     0.84           0.61
+//
+// The table lives here, not in app.js: each <option> carries its Gamma or
+// Fixed as a data attribute and the client only evaluates the selected one,
+// so the curves are defined once and pinned by a Go test.
+//
+// The curve itself is applied in the browser, not the server, because it
+// describes the player and their controller (a stiff keybed wants Soft, a
+// heavy hand wants Hard), which is per-browser state like the MIDI device
+// pick. The note API stays a plain linear 0..1.
+type velCurve struct {
+	Key   string  // stable option value; app.js persists it in localStorage
+	Label string  // text shown in the select
+	Gamma float64 // exponent for a shaped curve; ignored when Fixed > 0
+	Fixed float64 // constant velocity 0..1; 0 means "shape, don't fix"
+}
+
+// velCurves lists the choices in display order. The first entry is the
+// default when nothing (or an unknown key) is stored, and it must stay linear
+// so a fresh browser plays exactly as the piano did before curves existed.
+// Fixed 0.8 matches the computer keyboard's constant strike, so "fixed" makes
+// every input route sound alike.
+var velCurves = []velCurve{
+	{Key: "linear", Label: "Vel: linear", Gamma: 1},
+	{Key: "soft", Label: "Vel: soft", Gamma: 0.6},
+	{Key: "hard", Label: "Vel: hard", Gamma: 1.7},
+	{Key: "fixed", Label: "Vel: fixed", Fixed: 0.8},
+}
+
 // isBlackKey reports whether a semitone offset from C is a black key.
 func isBlackKey(semitone int) bool {
 	switch semitone % 12 {
@@ -92,6 +133,18 @@ func (pp PianoPanel) Render(b *element.Builder) (x any) {
 					b.Option("value", "").T("MIDI: none"),
 				),
 			),
+			// Velocity curve. Sits outside midi-box on purpose: it shapes the
+			// on-screen keys' strike height too, and midi-box is hidden
+			// wherever Web MIDI is unsupported. app.js restores the saved
+			// choice on load; the server always renders the linear default.
+			b.Select("id", "vel-curve", "title",
+				"Velocity curve: Soft = light touch plays louder · Hard = dig in for full level · Fixed = ignore touch").R(
+				b.Wrap(func() {
+					for _, c := range velCurves {
+						b.Option(velCurveAttrs(c)...).T(c.Label)
+					}
+				}),
+			),
 			b.SpanClass("piano-hint").T("Play: A S D F … (W E T Y U for sharps) · Z/X octave · Space sustain · click or drag"),
 		),
 		b.DivClass("piano-keys", "id", "piano-keys").R(
@@ -129,6 +182,17 @@ func (pp PianoPanel) Render(b *element.Builder) (x any) {
 		),
 	)
 	return
+}
+
+// velCurveAttrs renders one curve as <option> attributes. Exactly one of
+// data-fixed / data-gamma is emitted, so app.js can branch on the presence
+// of data-fixed without also checking for a zero sentinel.
+func velCurveAttrs(c velCurve) []string {
+	attrs := []string{"value", c.Key}
+	if c.Fixed > 0 {
+		return append(attrs, "data-fixed", strconv.FormatFloat(c.Fixed, 'g', -1, 64))
+	}
+	return append(attrs, "data-gamma", strconv.FormatFloat(c.Gamma, 'g', -1, 64))
 }
 
 func pianoHintSpan(b *element.Builder, idx int) (x any) {

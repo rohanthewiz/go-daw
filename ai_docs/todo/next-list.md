@@ -39,11 +39,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   doubling with the strip reverb bothers mixes (`NewSFSynth` leaves both on,
   `audio/source/soundfont.go`).
 
-- **N-016** · raised `2026-0731-0753-sustain-drums` · value low
-  Sostenuto (CC66) and soft pedal (CC67), following the `evPedal` pattern
-  "if ever wanted". meltysynth doesn't implement CC66, so sostenuto would need
-  our own voice tracking. Candidate for Non-goals.
-
 - **N-017** · raised `2026-0731-0835-midi-playback` · value low
   MIDI-player seek bar, and the loop toggle applying mid-song instead of at the
   next play. Both need position→message-index access that
@@ -158,17 +153,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   ever loaded, 30-200 MB each, for the life of the process. Evict banks no
   channel references.
 
-- **N-051** · raised `2026-1201-1106-synth-presets` · value low
-  README feature list is stale: "Sources per channel" names only live, WAV
-  and the oscillator, omitting the additive synth, the SoundFont source and
-  the MIDI song player (all in the strip's Src select).
-
-- **N-052** · raised `2026-1201-1117-n032-n024-n040-ui-harness-countin-rweb` · value low
-  Source-row sliders overflow the strip: in the `.src-osc` and `.src-synth`
-  rows, `osc.freq`, `osc.level` and `synth.level` end 7 px past the strip's
-  right edge (measured at 1440 px wide with `ui_shot`). Pre-existing; first
-  seen in the harness's first shot.
-
 ## Validate
 
 Items whose remaining work is purely testing: run, look, hear, measure, or
@@ -261,11 +245,19 @@ Wanted but deferred. Seeded from the items session docs filed under
   tour's selector targeting, and keyboard/AT support.
 - **N-036** · declined `2026-0811-2014-soundcraft-ui24r-console-restyle` —
   Embedding Soundcraft's fonts or art; they are theirs.
+- **N-016** · declined `2026-1201-1138-n053-n043-module-ids` — Sostenuto (CC66) and soft pedal (CC67).
+  The item named itself a Non-goals candidate ("if ever wanted"), nobody has
+  asked, and meltysynth has no CC66, so sostenuto would mean our own voice
+  tracking in both synths for a pedal the virtual piano can't send.
 
 ## Closed
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-051** · raised `2026-1201-1106-synth-presets` · closed 2026-12-01, 2026-1201-1138-n053-n043-module-ids
+  README "Sources per channel" now lists all six Src choices (live, WAV,
+  oscillator, additive synth, SoundFont with drum kits, MIDI song player);
+  the Web UI bullet mentions multi-tab sync (N-042).
 - **N-043** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1138-n053-n043-module-ids
   Each insert gets a process-wide, never-reused instance ID kept parallel to
   the chain (`insertChain.ids`; `AddModule` returns it, `SetModules` issues

@@ -17,7 +17,7 @@ A web-controlled digital audio workstation / mixing console in Go for macOS.
 
 - **Configurable channel count** (`config.json` or `-channels N`), plus group buses and a master bus with an always-on safety limiter.
 - **Per-channel strip**: input gain, constant-power L/R pan, noise gate (hysteresis + attack/hold/release), high-pass and low-pass filters, 3 parametric EQ bands (RBJ biquads), compressor/limiter (soft knee, ratio ≥ 20 acts as a limiter), reverb with configurable pre-delay (Schroeder/Freeverb topology), mute.
-- **Sources per channel**: live capture (full duplex), WAV file playback (16/24-bit PCM + float, auto-resampled), or a test oscillator.
+- **Sources per channel** (the strip's **Src** select): live capture (full duplex), WAV file playback (16/24-bit PCM + float, auto-resampled), a test oscillator, the additive synth (eight presets, see below), a SoundFont instrument (any `soundbanks/*.sf2` bank: 128 GM programs, plus drum mode with the bank's own kits), or a MIDI song player (`midifiles/*.mid` rendered through a bank, with play/pause/stop, position readout and loop).
 - **Audio module plugins**: builtin registry (tremolo, delay) plus external Go plugins loaded from `plugins/*.so`. Parameter UIs are auto-generated from module metadata.
 - **Grouping**: route any channel to a group bus (group gain/mute) or direct to master.
 - **Digital memory**: named scenes snapshot the entire console to bytdb (pure-Go embedded DB); recall live without stopping audio. Plus master-bus recording to `recordings/*.wav`.
@@ -47,7 +47,10 @@ A web-controlled digital audio workstation / mixing console in Go for macOS.
   slots with silver caps, lamp-style on/off keys, cyan LED value windows, and
   segmented green/amber/red meters on a grey bezel. Every strip runs the full
   height of the console so the fader decks line up on one row, and readouts
-  are unit-aware (`L45`, `1.2k`, `4.0:1`, `-6.5`).
+  are unit-aware (`L45`, `1.2k`, `4.0:1`, `-6.5`). Open tabs stay in step:
+  a control moved in one moves in every other (linked cross_fader positions
+  included), keys played in one light in the others, and a tab that missed
+  changes or whose layout changed elsewhere says so.
 
 ## Build & run
 

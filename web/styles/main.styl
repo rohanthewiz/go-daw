@@ -550,6 +550,12 @@ input[type="range"]::-moz-range-track
 .src-osc, .src-synth, .src-sfont, .src-midi, .src-wav
   display none
   flex-basis 100%
+  // These rows are flex items of .src-row, and a flex item's default
+  // min-width (auto) is its min-content width. A range input's intrinsic
+  // width (~129px) counts toward that even with its own min-width 0, so the
+  // row couldn't shrink below ~215px and its sliders and readouts ran past
+  // the 158px strip (N-052). 0 lets flex-basis 100% hold.
+  min-width 0
   &[data-visible="1"]
     display block
 

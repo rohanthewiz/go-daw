@@ -129,13 +129,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   wavetables for the harmonic presets would cut it several-fold. Only worth
   it if voice count grows or slower CPUs show it.
 
-- **N-052** · raised `2026-1201-1117-n032-n024-n040-ui-harness-countin-rweb` · value low
-  Source-row sliders overflow the strip: in the `.src-osc` and `.src-synth`
-  rows, `osc.freq`, `osc.level` and `synth.level` end 7 px past the strip's
-  right edge (measured at 1440 px wide with `ui_shot`). Pre-existing; first
-  seen in the harness's first shot. (Restored: dropped by mistake from Open
-  in `ec9f415` while closing N-051.)
-
 ## Validate
 
 Items whose remaining work is purely testing: run, look, hear, measure, or
@@ -237,6 +230,12 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-052** · raised `2026-1201-1117-n032-n024-n040-ui-harness-countin-rweb` · closed 2026-12-01, 2026-1201-BATCH5
+  The `.src-*` rows are flex items of `.src-row`, and their automatic
+  min-width (min-content, which counts the range input's ~129px intrinsic
+  width) held them at 215px in a 158px row. `min-width 0` on them. Checked
+  in headless Chrome: no control in any strip ends past its strip edge, and
+  the osc/synth readouts (hidden off the edge before) now show.
 - **N-045** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH5
   Gate detector coefficients are c^(48000/fs) of the tuned 48 kHz values
   (same time constants at any rate, bit-identical at 48 kHz); the recorder

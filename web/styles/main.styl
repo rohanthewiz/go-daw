@@ -650,6 +650,21 @@ input[type="range"]::-moz-range-track
     padding 3px 4px
     font-size 10px
 
+// Song seek bar (N-017): a full-width slot under the transport keys, filled
+// to the playhead like the strip's other slots.
+input.midi-seek
+  width 100%
+  margin 0 0 4px
+  background linear-gradient(to right, #3aa76d 0, #3aa76d calc(var(--f, 0) * (100% - 11px) + 5.5px), #05060a calc(var(--f, 0) * (100% - 11px) + 5.5px), #05060a 100%) no-repeat center / 100% 6px
+  border-radius 3px
+  &::-webkit-slider-thumb
+    -webkit-appearance none
+    width 9px
+    height 13px
+    border-radius 2px
+    border 1px solid #05060a
+    background linear-gradient(to bottom, #fafafa, #cfd0d4 40%, #7e8087 52%, #b7b8bd 64%, #e8e9ec)
+
 .src-wav
   input[type="text"]
     width 100%

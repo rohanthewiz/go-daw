@@ -158,7 +158,7 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 	oscFreq, oscLevel := 220.0, -18.0
 	synthLevel, synthPreset := -12.0, 0
 	sfontLevel, sfontPath, sfontProg, sfontDrums, sfontKit := -6.0, "", 0, false, 0
-	midiLevel, midiBank, midiPath, midiLoop, midiLen := -6.0, "", "", false, 0.0
+	midiLevel, midiBank, midiPath, midiLoop, midiLen, midiPos := -6.0, "", "", false, 0.0, 0.0
 	wavPath := ""
 	// Bank reverb/chorus (N-015): on unless the source says otherwise, so a
 	// channel switched to sfont/midi shows the default the install uses.
@@ -188,6 +188,7 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 		midiLoop = s.Loop()
 		midiFX = s.FX()
 		midiLen = s.LengthSeconds()
+		midiPos = s.PosSeconds()
 	case *source.WavSource:
 		srcType = "wav"
 		wavPath = strings.TrimPrefix(s.Name(), "wav:")
@@ -339,6 +340,16 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 				// even before the first broadcast lands.
 				b.SpanClass("midi-pos", "data-id", id).T("0:00 / "+fmtClock(midiLen)),
 			),
+			// Seek bar (N-017): the song position, moved by the meter stream
+			// while playing and by the hand to jump. Not a data-param control:
+			// a seek is a transport command, posted once on release (change),
+			// not streamed while dragging.
+			b.InputClass("midi-seek", "type", "range", "data-role", "midi-seek", "data-id", id,
+				"min", "0", "max", strconv.FormatFloat(max(midiLen, 0.001), 'f', 3, 64),
+				"step", "any", "value", strconv.FormatFloat(midiPos, 'f', 3, 64),
+				"style", fillStyle(midiPos, 0, max(midiLen, 0.001)),
+				"aria-label", "Song position, channel "+id,
+				"aria-valuetext", fmtClock(midiPos)+" of "+fmtClock(midiLen)).R(),
 			slider(b, "src", ch.ID, "midi.level", "Lvl", -60, 0, 1, midiLevel, ""),
 			toggle(b, "src", ch.ID, "midi.loop", "Loop", midiLoop),
 			toggle(b, "src", ch.ID, "midi.fx", "FX", midiFX), // as sfont.fx

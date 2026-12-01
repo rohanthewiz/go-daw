@@ -286,8 +286,9 @@ func (srv *Server) sourceParamHandler(ctx rweb.Context) error {
 			src.SetFX(req.Value >= 0.5) // as sfont.fx
 			v = boolV(req.Value >= 0.5)
 		case "midi.loop":
-			// Control-plane atomic latched by the audio thread at play time;
-			// mid-song toggles apply on the next play (sequencer limitation).
+			// Control-plane atomic the player reads at the song's end, so a
+			// toggle applies to the running song (N-017; it used to wait
+			// for the next play, a limit of meltysynth's sequencer).
 			src.SetLoop(req.Value >= 0.5)
 			v = boolV(req.Value >= 0.5)
 		default:
@@ -303,7 +304,8 @@ func (srv *Server) sourceParamHandler(ctx rweb.Context) error {
 // ---- MIDI file transport ----
 
 type midiCtlReq struct {
-	Action string `json:"action"` // "play" | "pause" | "stop"
+	Action string  `json:"action"` // "play" | "pause" | "stop" | "seek"
+	Pos    float64 `json:"pos"`    // seek target in seconds (N-017)
 }
 
 // midiControlHandler drives the MidiPlayer transport. A dedicated endpoint
@@ -331,6 +333,11 @@ func (srv *Server) midiControlHandler(ctx rweb.Context) error {
 		mp.Pause()
 	case "stop":
 		mp.Stop()
+	case "seek":
+		// Live through the player's ring like the other commands; it
+		// clamps to the song, and the position comes back on the meter
+		// stream like any other movement of the playhead.
+		mp.Seek(req.Pos)
 	default:
 		return fail(ctx, serr.New("unknown transport action", "action", req.Action), 400)
 	}

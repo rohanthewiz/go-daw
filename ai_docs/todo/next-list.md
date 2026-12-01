@@ -34,12 +34,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
 
 ## Open
 
-- **N-017** · raised `2026-0731-0835-midi-playback` · value low
-  MIDI-player seek bar, and the loop toggle applying mid-song instead of at the
-  next play. Both need position→message-index access that
-  `meltysynth.MidiFileSequencer` keeps private, i.e. vendoring a small
-  sequencer. "Only worth it for scrubbing."
-
 - **N-021** · raised `2026-0731-1301-metronome-count-in` · value low
   If sample-accurate click spacing ever matters, move the beat clock into the
   engine (samples-per-beat counter in the callback); the browser only
@@ -182,6 +176,22 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-017** · raised `2026-0731-0835-midi-playback` · closed 2026-12-01, 2026-1201-BATCH9
+  The player now parses .mid itself (`audio/source/smf.go`: format 0/1,
+  running status, tempo map, exact integer tick→frame timing) and sequences
+  it (no more `MidiFileSequencer`): `Seek` (ring event with the target
+  frame; chases program/CC/bend/pressure up to it, block-aligned; parks the
+  playhead when stopped), loop read at the song's end so toggles apply
+  mid-song, position = song position. Strip gets a seek bar (posts one seek
+  on release; meter frames held off briefly). meltysynth still synthesizes.
+  Tests: `TestParseSMF`, `TestParseSMFMatchesMeltysynthLength`, `TestChase`,
+  `TestMidiPlayerSeek`, updated `TestMidiPlayerLoopToggleMidSong`, and
+  `TestSequencerMatchesMeltysynth` (sample-exact vs meltysynth over the
+  demo song once its truncated block clock is replicated; otherwise ours is
+  on time where it is a block late for 145 of 371 messages). No allocs on
+  Read (seek included); -race clean. Headless: seek bar renders, previews,
+  posts `seek`; the harness has no audio callback, so the move itself is
+  covered by the Go tests.
 - **N-026** · raised `2026-0731-1747-bass-xpander-cross-fader-plugins` · closed 2026-12-01, 2026-1201-BATCH9
   `CrossfaderPanel` (between console and piano, only while a cross_fader
   exists): a wide DJ-style fader for the shared position, with A/B ends

@@ -2470,14 +2470,49 @@
     (d.midi || []).forEach(function (mi, i) {
       if (!mi) return;
       var id = i + 1;
+      // While the seek bar is held, or just after a seek was sent, the
+      // frame's position is the old one: leave the bar and readout showing
+      // where the hand put them (N-017).
+      if (seekHeld(id)) return;
       var pos = document.querySelector('.midi-pos[data-id="' + id + '"]');
       if (pos) pos.textContent = clock(mi.pos) + " / " + clock(mi.len);
+      var bar = document.querySelector('input[data-role="midi-seek"][data-id="' + id + '"]');
+      if (bar) paintSeek(bar, mi.pos);
       var play = document.querySelector('button[data-role="midi-play"][data-id="' + id + '"]');
       var pause = document.querySelector('button[data-role="midi-pause"][data-id="' + id + '"]');
       if (play) play.dataset.state = mi.state === "playing" ? "playing" : "";
       if (pause) pause.dataset.state = mi.state === "paused" ? "paused" : "";
     });
   }
+
+  // ---- MIDI song seek bar (N-017) ----
+  // Dragging previews the position in the readout; releasing (change)
+  // sends one seek. seekUntil[id] holds off meter frames until the seek has
+  // had time to drain and come back (a frame is ~80 ms), so the bar doesn't
+  // flick back to the old spot in between.
+  var seekUntil = {};
+  function seekHeld(id) { return Date.now() < (seekUntil[id] || 0); }
+  function paintSeek(bar, sec) {
+    var len = parseFloat(bar.max) || 0;
+    bar.value = String(Math.max(0, Math.min(len, sec)));
+    setFill(bar);
+    bar.setAttribute("aria-valuetext", clock(sec) + " of " + clock(len));
+  }
+  document.addEventListener("input", function (e) {
+    var bar = e.target;
+    if (!bar.dataset || bar.dataset.role !== "midi-seek") return;
+    seekUntil[bar.dataset.id] = Date.now() + 60000; // held: until release
+    var sec = parseFloat(bar.value);
+    paintSeek(bar, sec);
+    var pos = document.querySelector('.midi-pos[data-id="' + bar.dataset.id + '"]');
+    if (pos) pos.textContent = clock(sec) + " / " + clock(parseFloat(bar.max) || 0);
+  });
+  document.addEventListener("change", function (e) {
+    var bar = e.target;
+    if (!bar.dataset || bar.dataset.role !== "midi-seek") return;
+    seekUntil[bar.dataset.id] = Date.now() + 400;
+    post("/api/channel/" + bar.dataset.id + "/midi", { action: "seek", pos: parseFloat(bar.value) });
+  });
 
   if (!document.hidden) connectMeters();
 

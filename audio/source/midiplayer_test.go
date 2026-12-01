@@ -168,37 +168,45 @@ func TestMidiPlayerLoop(t *testing.T) {
 	}
 }
 
-// TestMidiPlayerLoopToggleMidSong: the sequencer latches the loop flag at
-// Play, so a mid-song toggle must not change what the running song does.
-// Before the latch, loop-off after a few passes stopped the song instantly
-// (its frame count was already past the length), and loop-on mid-song left
-// the transport "playing" over silence forever.
+// TestMidiPlayerLoopToggleMidSong: the loop flag applies to the running
+// song (N-017). It used to be latched at Play by meltysynth's sequencer, so
+// a toggle waited for the next play; the player's own sequencer reads it at
+// the song's end.
 func TestMidiPlayerLoopToggleMidSong(t *testing.T) {
 	l, r := make([]float32, 256), make([]float32, 256)
 
-	// Looping song, loop turned off after several passes: keeps playing.
+	// Looping song, loop turned off after several passes: finishes the
+	// current pass, rings out the tail, and stops.
 	p := testMidiPlayer(t)
 	p.SetLoop(true)
 	p.Play()
-	for range 560 { // ~3 s: six passes, frame count well past length+tail
+	for range 560 { // ~3 s: six passes of the 0.5 s song
 		p.Read(l, r)
 	}
-	p.SetLoop(false)
-	p.Read(l, r)
 	if p.PlayState() != "playing" {
-		t.Fatalf("loop-off mid-song: PlayState = %q, want still playing until the next Play", p.PlayState())
+		t.Fatalf("looping: PlayState = %q, want playing", p.PlayState())
+	}
+	p.SetLoop(false)
+	for range 520 { // < one pass + the 2 s tail + margin
+		p.Read(l, r)
+	}
+	if p.PlayState() != "stopped" {
+		t.Fatalf("loop-off mid-song: PlayState = %q, want stopped after this pass and its tail", p.PlayState())
 	}
 
-	// One-shot song, loop turned on mid-song: still auto-stops on schedule.
+	// One-shot song, loop turned on mid-song: now loops instead of stopping.
 	q := testMidiPlayer(t)
 	q.Play()
 	q.Read(l, r)
 	q.SetLoop(true)
-	for range 520 {
+	for range 1000 { // ~5.3 s, well past song + tail
 		q.Read(l, r)
 	}
-	if q.PlayState() != "stopped" {
-		t.Fatalf("loop-on mid-song: PlayState = %q, want auto-stopped (sequencer is not looping)", q.PlayState())
+	if q.PlayState() != "playing" {
+		t.Fatalf("loop-on mid-song: PlayState = %q, want still playing (looping)", q.PlayState())
+	}
+	if pos := q.PosSeconds(); pos > q.LengthSeconds() {
+		t.Fatalf("looping position %v past the song length %v", pos, q.LengthSeconds())
 	}
 }
 
@@ -213,7 +221,8 @@ func TestMidiPlayerReadNoAllocs(t *testing.T) {
 	p.Read(l, r) // drain the initial play so the loop below measures steady state
 
 	if allocs := testing.AllocsPerRun(100, func() {
-		p.Play() // exercises seq.Play/Reset in the drain path
+		p.Play()     // exercises rewind (synth Reset) in the drain path
+		p.Seek(0.25) // and a seek with its chase
 		p.Read(l, r)
 	}); allocs != 0 {
 		t.Fatalf("Read allocated %.1f times per call, want 0", allocs)

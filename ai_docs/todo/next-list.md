@@ -245,7 +245,7 @@ Wanted but deferred. Seeded from the items session docs filed under
   tour's selector targeting, and keyboard/AT support.
 - **N-036** · declined `2026-0811-2014-soundcraft-ui24r-console-restyle` —
   Embedding Soundcraft's fonts or art; they are theirs.
-- **N-016** · declined `2026-1201-1138-n053-n043-module-ids` — Sostenuto (CC66) and soft pedal (CC67).
+- **N-016** · declined `2026-1201-1134-n053-n043-n051-n016-module-ids-readme` — Sostenuto (CC66) and soft pedal (CC67).
   The item named itself a Non-goals candidate ("if ever wanted"), nobody has
   asked, and meltysynth has no CC66, so sostenuto would mean our own voice
   tracking in both synths for a pedal the virtual piano can't send.
@@ -254,11 +254,11 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
-- **N-051** · raised `2026-1201-1106-synth-presets` · closed 2026-12-01, 2026-1201-1138-n053-n043-module-ids
+- **N-051** · raised `2026-1201-1106-synth-presets` · closed 2026-12-01, 2026-1201-1134-n053-n043-n051-n016-module-ids-readme
   README "Sources per channel" now lists all six Src choices (live, WAV,
   oscillator, additive synth, SoundFont with drum kits, MIDI song player);
   the Web UI bullet mentions multi-tab sync (N-042).
-- **N-043** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1138-n053-n043-module-ids
+- **N-043** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1134-n053-n043-n051-n016-module-ids-readme
   Each insert gets a process-wide, never-reused instance ID kept parallel to
   the chain (`insertChain.ids`; `AddModule` returns it, `SetModules` issues
   fresh ones). Pages render `data-mid`; app.js sends `mid` on module
@@ -267,7 +267,7 @@ Closures before this file existed live in the session docs' bodies.
   `TestModuleIDsSurviveChainEdits`, `TestConcurrentAddModuleIDsUnique` (-race).
   Headless two-window check: a stale tab's slider reached the right module
   after a removal shifted it, its stale remove was refused.
-- **N-053** · raised `2026-1201-1128-n025-n042-n004-sse-state-push` · closed 2026-12-01, 2026-1201-1138-n053-n043-module-ids
+- **N-053** · raised `2026-1201-1128-n025-n042-n004-sse-state-push` · closed 2026-12-01, 2026-1201-1134-n053-n043-n051-n016-module-ids-readme
   New `Console.SetModuleDefaults` (`mixer/modules.go`) replaces the
   default loop in `moduleAddHandler`: a param the new instance already reads
   exactly as an existing instance of its type is left alone (inferred

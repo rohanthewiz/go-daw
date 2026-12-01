@@ -19,6 +19,8 @@ func TestReadoutText(t *testing.T) {
 		{"pan", 1, "R100"},
 		{"eq1.freq", 100, "100"},
 		{"eq2.freq", 1000, "1.0k"},
+		{"eq2.freq", 999.997, "1.0k"}, // rounds to 1000: k format, not "1000"
+		{"eq2.freq", 999.4, "999"},
 		{"hpf.freq", 12500, "12.5k"},
 		{"gain", 0, "+0.0"},     // fader at unity
 		{"gain", -6.5, "-6.5"},  // and below it

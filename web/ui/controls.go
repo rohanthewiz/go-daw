@@ -21,13 +21,34 @@ func fmtF(v float64) string {
 // logPos maps a value onto a 0..1000 slider position logarithmically.
 // Log mapping matters for frequency-like ranges: on a linear 20..20000 slider
 // the entire bass register would occupy the first few pixels.
-func logPos(v, min, max float64) int {
+//
+// The position is fractional, rendered to three decimals with step="any"
+// (logAttrs), so the input holds the value exactly (N-054). It used to be
+// truncated to a whole step: EQ mid's 1000 Hz sat at 566 (998.4 Hz), so
+// the first touch re-read the slider and the readout jumped to "998"
+// without the cap moving. Three decimals of a 0..1000 position is under
+// 0.01% of the range's ratio, invisible in every readout format.
+func logPos(v, min, max float64) float64 {
 	if v < min {
 		v = min
 	} else if v > max {
 		v = max
 	}
-	return int(1000 * math.Log(v/min) / math.Log(max/min))
+	return 1000 * math.Log(v/min) / math.Log(max/min)
+}
+
+// logAttrs renders a log slider's range, position and fill. step="any" keeps
+// the fractional position from logPos; Chrome then moves arrow keys by 1% of
+// travel (10 positions) rather than the old 0.1%.
+func logAttrs(value, min, max float64) []string {
+	pos := logPos(value, min, max)
+	return []string{
+		"min", "0", "max", "1000", "step", "any",
+		"value", strconv.FormatFloat(pos, 'f', 3, 64),
+		"data-log", "1",
+		"data-min", fmtF(min), "data-max", fmtF(max),
+		"style", fillStyle(pos, 0, 1000),
+	}
 }
 
 // fillStyle renders the --f custom property that paints the filled portion of
@@ -77,14 +98,7 @@ func slider(b *element.Builder, target string, id int, param, label string,
 		"aria-valuetext", valueText(value, param, ""),
 	}
 	if scale == "log" {
-		pos := logPos(value, min, max)
-		attrs = append(attrs,
-			"min", "0", "max", "1000", "step", "1",
-			"value", strconv.Itoa(pos),
-			"data-log", "1",
-			"data-min", fmtF(min), "data-max", fmtF(max),
-			"style", fillStyle(float64(pos), 0, 1000),
-		)
+		attrs = append(attrs, logAttrs(value, min, max)...)
 	} else {
 		attrs = append(attrs,
 			"min", fmtF(min), "max", fmtF(max), "step", fmtF(step),
@@ -158,7 +172,10 @@ func readoutText(v float64, param string) string {
 			return fmt.Sprintf("R%.0f", n)
 		}
 	case "freq":
-		if v >= 1000 {
+		// Switch to kHz at what *prints* as 1000, not at v >= 1000: 999.6
+		// used to print "1000", a four-digit Hz value the k format exists to
+		// avoid (and a fractional log position lands just under 1000).
+		if math.Round(v) >= 1000 {
 			return fmt.Sprintf("%.1fk", v/1000)
 		}
 		return fmt.Sprintf("%.0f", v)

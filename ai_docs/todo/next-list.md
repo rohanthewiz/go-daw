@@ -122,15 +122,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   wavetables for the harmonic presets would cut it several-fold. Only worth
   it if voice count grows or slower CPUs show it.
 
-- **N-054** · raised `2026-1201-BATCH5` · value low
-  Log sliders run 0..1000, so a rendered value lands on a rounded position
-  and the first touch re-reads it: EQ mid 1000 Hz becomes 998, gate release
-  120 ms becomes 119, the LPF's 20k becomes 19.9k (seen comparing
-  aria-valuetext before and after a no-op input in headless Chrome). The
-  readout jumps on first touch without the cap moving. A finer log range
-  (0..10000) in `logPos`/`sliderValue`, or rendering the readout from the
-  quantized position, would fix it.
-
 ## Validate
 
 Items whose remaining work is purely testing: run, look, hear, measure, or
@@ -232,6 +223,13 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-054** · raised `2026-1201-BATCH5` · closed 2026-12-01, 2026-1201-BATCH5
+  Log sliders render their exact fractional position (`logPos` returns
+  float64; `logAttrs` with `step="any"`), module linear sliders use
+  `step="any"` instead of a 1% step, and the freq readout switches to kHz
+  at what prints as 1000 (Go and JS). Headless: all 272 sliders read back
+  the same value text after a no-op input (was 41 mismatches); real arrow
+  keys (new `shot.mjs --key`) move a log slider 1% per press.
 - **N-044** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH5
   Every slider, fader and section toggle has an `aria-label` naming where it
   is and what it sets (`ariaName`: "Channel 3 EQ mid frequency", "Group 2

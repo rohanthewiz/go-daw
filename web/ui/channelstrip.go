@@ -405,17 +405,14 @@ func modSlider(b *element.Builder, chID int, modName string, modIdx int, mid uin
 		attrs = append(attrs, "data-unit", esc(spec.Unit))
 	}
 	if scale == "log" {
-		pos := logPos(value, spec.Min, spec.Max)
-		attrs = append(attrs,
-			"min", "0", "max", "1000", "step", "1",
-			"value", strconv.Itoa(pos),
-			"data-log", "1", "data-min", fmtF(spec.Min), "data-max", fmtF(spec.Max),
-			"style", fillStyle(float64(pos), 0, 1000),
-		)
+		attrs = append(attrs, logAttrs(value, spec.Min, spec.Max)...)
 	} else {
-		step := (spec.Max - spec.Min) / 100
+		// step="any" rather than 1% of the range: a 1% step snapped a
+		// default like delay feedback 0.35 to 0.3515, so the first touch
+		// changed its readout (N-054). Chrome moves arrow keys by 1% of
+		// travel for step="any", the same nudge the old step gave.
 		attrs = append(attrs,
-			"min", fmtF(spec.Min), "max", fmtF(spec.Max), "step", fmtF(step),
+			"min", fmtF(spec.Min), "max", fmtF(spec.Max), "step", "any",
 			"value", fmtF(value),
 			"style", fillStyle(value, spec.Min, spec.Max),
 		)

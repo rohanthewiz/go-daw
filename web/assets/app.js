@@ -138,8 +138,8 @@
         var n = Math.round(Math.abs(v) * 100);
         if (n < 1) return "C";
         return (v < 0 ? "L" : "R") + n;
-      case "freq":
-        return v >= 1000 ? (v / 1000).toFixed(1) + "k" : v.toFixed(0);
+      case "freq": // kHz from what prints as 1000 (see readoutText)
+        return Math.round(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : v.toFixed(0);
       case "gain":
       case "makeup":
         return (v >= 0 ? "+" : "") + v.toFixed(1);

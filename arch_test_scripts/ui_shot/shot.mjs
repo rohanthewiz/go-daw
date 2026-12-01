@@ -17,10 +17,14 @@
 //	node shot.mjs --url http://127.0.0.1:8123/ --out /tmp/x.png
 //	              [--width 1440] [--height 900] [--full] [--wait 800]
 //	              [--eval 'js expression'] ... [--js file.js] [--no-shot]
+//	              [--key ArrowRight] ... [--after 'js expression'] ...
 //
 // --eval / --js run in order after the settle delay; each may return a
 // promise (it's awaited) and each result is printed to stdout as one JSON
-// line, so a check can assert on page state. A script may window.open("/")
+// line, so a check can assert on page state. --key then sends real key
+// presses (CDP Input events, which do what synthetic KeyboardEvents can't:
+// move a focused slider, press a focused button) to whatever has focus, and
+// --after scripts run last to read the result. A script may window.open("/")
 // more tabs (popups are allowed) and drive them through the returned window
 // objects, which is how multi-tab behavior (SSE pushes) gets checked. Uncaught page exceptions and
 // console.error lines are printed to stderr, and an uncaught exception makes
@@ -34,7 +38,7 @@ const CHROME = process.env.CHROME ||
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 // ---- args ----
-const opts = { url: "", out: "", width: 1440, height: 900, full: false, wait: 800, shot: true, scripts: [] };
+const opts = { url: "", out: "", width: 1440, height: 900, full: false, wait: 800, shot: true, scripts: [], keys: [], after: [] };
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -52,6 +56,8 @@ for (let i = 0; i < argv.length; i++) {
     case "--no-shot": opts.shot = false; break;
     case "--eval": opts.scripts.push(next()); break;
     case "--js": opts.scripts.push(readFileSync(next(), "utf8")); break;
+    case "--key": opts.keys.push(next()); break;
+    case "--after": opts.after.push(next()); break;
     default: die(`unknown argument ${a}`);
   }
 }
@@ -163,7 +169,7 @@ try {
   await Promise.race([domReady, sleep(10000)]);
   await sleep(opts.wait);
 
-  for (const src of opts.scripts) {
+  const evaluate = async (src) => {
     const r = await page("Runtime.evaluate", {
       expression: src, awaitPromise: true, returnByValue: true, userGesture: true,
     });
@@ -173,7 +179,23 @@ try {
     } else {
       console.log(JSON.stringify(r.result.value ?? null));
     }
+  };
+  for (const src of opts.scripts) await evaluate(src);
+
+  // Real key presses to the focused element. Windows virtual key codes are
+  // what Chrome's default actions (slider steps, button activation) key on.
+  const VK = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, PageUp: 33, PageDown: 34,
+    Home: 36, End: 35, Tab: 9, Enter: 13, " ": 32, Escape: 27 };
+  for (const k of opts.keys) {
+    const key = k === "Space" ? " " : k;
+    const ev = { key, code: key === " " ? "Space" : key, windowsVirtualKeyCode: VK[key] || key.toUpperCase().charCodeAt(0) };
+    await page("Input.dispatchKeyEvent", { type: "rawKeyDown", ...ev });
+    if (key === " " || key.length === 1) await page("Input.dispatchKeyEvent", { type: "char", text: key, ...ev });
+    await page("Input.dispatchKeyEvent", { type: "keyUp", ...ev });
+    await sleep(30);
   }
+  if (opts.keys.length) await sleep(100);
+  for (const src of opts.after) await evaluate(src);
   // Give UI updates triggered by the scripts (transitions, SSE pushes) a
   // moment to land before the capture.
   if (opts.scripts.length) await sleep(Math.min(opts.wait, 400));

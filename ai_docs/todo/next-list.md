@@ -45,10 +45,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   engine (samples-per-beat counter in the callback); the browser only
   starts/stops it. Contingent.
 
-- **N-022** · raised `2026-0731-1316-tap-tempo-tutorial-progress` · value low
-  Richer per-lesson stats readout while playing (last vs best), beyond the
-  one-line `progressNote()` preview. Carried through six docs untouched.
-
 - **N-023** · raised `2026-0731-1728-tutorial-countin-toggle` · value low
   Split the count-in toggle "if desired": Listen keeps its count-in while Start
   obeys the setting (one line at the `countIn()` gate).
@@ -195,6 +191,16 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-022** · raised `2026-0731-1316-tap-tempo-tutorial-progress` · closed 2026-12-01, 2026-1201-BATCH8
+  New `#tut-stats` line beside the step counter shows the lesson's record
+  (best, last, passes) idle and while playing; the counter turns amber
+  (`data-pace=over`) once the run has more misses than the best; a finished
+  run reads "first pass", "new best (was …)", "matched your best" or
+  "best still … · last time …". The idle message no longer repeats the
+  record (`progressNote` removed, superseded). Tour text updated. Headless:
+  three runs of lesson 1 driven by key events (flawless, 2 misses,
+  flawless) gave first pass / over-pace then "best still flawless" /
+  "matched your best".
 - **N-019** · raised `2026-0731-0842-drum-kit-selector` · closed 2026-12-01, 2026-1201-1206-n015-n020-n018-n019-soundfont-fx-presets-drum-labels-midi-pc
   `onMIDIMessage` handles program change (0xC0, omni): `programChange` picks
   the select that owns program on the piano's channel (sfont kit in drums

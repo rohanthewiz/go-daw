@@ -1028,6 +1028,23 @@ input.fader::-moz-range-thumb
 
 .tut-progress
   padding 4px 6px
+  // Amber once this run has more misses than the lesson's best: the record
+  // can no longer fall this time, which is worth seeing mid-run (N-022).
+  &[data-pace="over"]
+    color #e8a33a
+    text-shadow 0 0 6px rgba(232, 163, 58, 0.45)
+
+// Record line beside the progress window (N-022): best and last runs while
+// playing, the verdict against the best when a run ends.
+.tut-stats
+  color inkDim
+  font 600 10px/1 cond
+  letter-spacing 0.4px
+  text-transform uppercase
+  &:empty
+    display none
+  &[data-verdict="best"]
+    color #5ada72
 
 .tut-msg
   margin-left auto

@@ -1088,6 +1088,7 @@
     var tutSel = document.getElementById("tut-lesson");
     var tutStrip = document.getElementById("tut-strip");
     var tutProg = document.getElementById("tut-progress");
+    var tutStats = document.getElementById("tut-stats");
     var tutMsg = document.getElementById("tut-msg");
 
     var tutLessons = [];   // catalog fetched once at page load
@@ -1194,6 +1195,34 @@
       var text = Math.min(tutStep + 1, lesson.steps.length) + "/" + lesson.steps.length;
       if (tutMisses) text += " · " + tutMisses + " missed";
       tutProg.textContent = text;
+      // Pace against the record (N-022): amber once this run has more
+      // misses than the best, i.e. can't beat it any more.
+      var rec = tutProgress[lesson.name];
+      tutProg.dataset.pace = rec && rec.completions && tutMisses > rec.bestMisses ? "over" : "ok";
+    }
+
+    // missText reads a miss count the way the lesson messages do.
+    function missText(n) { return n === 0 ? "flawless" : n + " missed"; }
+
+    // paintTutStats shows the lesson's record beside the progress window
+    // while it runs (N-022): "best: flawless · last: 2 missed · 3×". The
+    // one-line progressNote only appeared in the idle preview, so the
+    // number to beat vanished the moment the lesson started.
+    function paintTutStats(lesson) {
+      var rec = lesson && tutProgress[lesson.name];
+      tutStats.removeAttribute("data-verdict");
+      if (!rec || !rec.completions) { tutStats.textContent = ""; return; }
+      tutStats.textContent = "best: " + missText(rec.bestMisses) +
+        " · last: " + missText(rec.lastMisses) + " · " + rec.completions + "×";
+    }
+
+    // verdictText compares a finished run with the best before it, for the
+    // stats line at the end of a run (N-022).
+    function verdictText(prev, misses) {
+      if (!prev || !prev.completions) return "first pass";
+      if (misses < prev.bestMisses) return "new best (was " + missText(prev.bestMisses) + ")";
+      if (misses === prev.bestMisses) return "matched your best";
+      return "best still " + missText(prev.bestMisses) + " · last time " + missText(prev.lastMisses);
     }
 
     // Shift the keyboard so every lesson note is visible: base goes to the C
@@ -1268,6 +1297,7 @@
         stripCursor(0);
         guideStep();
         paintTutProgress();
+        paintTutStats(lesson);
         tutMsg.textContent = lesson.steps[0].notes.length > 1
           ? "Hold every ringed key at once"
           : "Play the ringed key";
@@ -1289,12 +1319,17 @@
         // line update immediately; the POST is fire-and-forget because the
         // server recomputes best/completions from its own row anyway.
         post("/api/tutorial/pass", { lesson: lesson.name, misses: tutMisses });
+        var prev = tutProgress[lesson.name];
+        var verdict = verdictText(prev && { completions: prev.completions, bestMisses: prev.bestMisses, lastMisses: prev.lastMisses }, tutMisses);
         var rec = tutProgress[lesson.name] || { completions: 0, bestMisses: tutMisses };
         rec.completions++;
         rec.bestMisses = Math.min(rec.bestMisses, tutMisses);
         rec.lastMisses = tutMisses;
         tutProgress[lesson.name] = rec;
         markLessonOptions();
+        tutStats.textContent = verdict;
+        if (verdict.indexOf("new best") === 0 || verdict === "first pass") tutStats.dataset.verdict = "best";
+        else tutStats.removeAttribute("data-verdict");
         return;
       }
       stripCursor(tutStep);
@@ -1314,14 +1349,6 @@
       });
     }
 
-    // One-line lifetime record for the preview message ("Completed 3× ·
-    // best: flawless."). Empty until the lesson has been passed once.
-    function progressNote(lesson) {
-      var rec = tutProgress[lesson.name];
-      if (!rec || !rec.completions) return "";
-      var best = rec.bestMisses === 0 ? "flawless" : rec.bestMisses + " missed";
-      return " Completed " + rec.completions + "× · best: " + best + ".";
-    }
 
     function stopDemo() {
       demoTimers.forEach(clearTimeout);
@@ -1377,8 +1404,15 @@
       var lesson = tutLesson();
       if (!lesson) return;
       buildStrip(lesson);
-      tutMsg.textContent = lesson.desc + progressNote(lesson);
+      // The lifetime record used to ride this message as a suffix
+      // (progressNote: "Completed 3× · best: flawless."); paintTutStats now
+      // shows it, with the last run too, in one place idle or playing.
+      tutMsg.textContent = lesson.desc;
       tutProg.textContent = "";
+      tutProg.dataset.pace = "ok";
+      // The record stays on screen at idle too, in the same place it sits
+      // while playing, so it doesn't jump between the message and the strip.
+      paintTutStats(lesson);
     }
 
     if (tutPanel && tutSel) {

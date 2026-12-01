@@ -567,8 +567,10 @@ var builtin = []Step{
 		Title:   "Following along",
 		Body: "One chip per step, scrolling like a score: finished steps turn green, the " +
 			"current one is amber. Completed lessons keep a check mark and a lifetime " +
-			"record — how many times you have passed, and your fewest misses — stored in " +
-			"the same database as your scenes.",
+			"record — how many times you have passed, your fewest misses and your last " +
+			"run — shown beside the step counter while you play, which turns amber once " +
+			"the run can no longer beat your best. It is stored in the same database as " +
+			"your scenes.",
 	},
 
 	// ---- next ----

@@ -53,6 +53,10 @@ func (tp TutorialPanel) Render(b *element.Builder) (x any) {
 				b.T("Count-in"),
 			),
 			b.SpanClass("tut-progress", "id", "tut-progress").R(),
+			// The record to beat while a lesson runs, and how the run went
+			// against it at the end (N-022). Filled by app.js; empty (and
+			// hidden) until the lesson has a record or a run finishes.
+			b.SpanClass("tut-stats", "id", "tut-stats", "aria-live", "polite").R(),
 			b.SpanClass("tut-msg", "id", "tut-msg").R(),
 		),
 		b.DivClass("tut-strip", "id", "tut-strip").R(),

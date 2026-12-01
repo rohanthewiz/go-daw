@@ -5,6 +5,7 @@ package web
 import (
 	_ "embed"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/rohanthewiz/go-daw/audio"
@@ -35,6 +36,12 @@ type Server struct {
 	store  *store.Store
 	hub    *rweb.SSEHub
 	css    string // compiled once at startup
+
+	// pushMu serializes hub broadcasts that carry gen (ctl, stale, meters),
+	// so every client queue holds them in gen order; gen counts control
+	// changes pushed so far. See push.go.
+	pushMu sync.Mutex
+	gen    uint64
 }
 
 // Start compiles the stylesheet, wires all routes, launches the meter
@@ -203,6 +210,9 @@ func (srv *Server) meterLoop() {
 			// entirely while every strip is clean, like Midi.
 			Faults       []uint64 `json:"faults,omitempty"`
 			MasterFaults uint64   `json:"masterFaults,omitempty"`
+			// Gen is the count of control changes pushed so far (push.go);
+			// a tab compares it with the last "ctl"/"stale" gen it saw.
+			Gen uint64 `json:"gen"`
 		}{}
 
 		if anyFaults {
@@ -240,6 +250,11 @@ func (srv *Server) meterLoop() {
 			}
 		}
 
+		// Read gen and broadcast under pushMu, so no ctl event with a lower
+		// gen can land in a client's queue after this frame.
+		srv.pushMu.Lock()
+		payload.Gen = srv.gen
 		srv.hub.BroadcastAny("meters", payload)
+		srv.pushMu.Unlock()
 	}
 }

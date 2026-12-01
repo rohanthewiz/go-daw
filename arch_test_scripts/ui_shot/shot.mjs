@@ -20,7 +20,9 @@
 //
 // --eval / --js run in order after the settle delay; each may return a
 // promise (it's awaited) and each result is printed to stdout as one JSON
-// line, so a check can assert on page state. Uncaught page exceptions and
+// line, so a check can assert on page state. A script may window.open("/")
+// more tabs (popups are allowed) and drive them through the returned window
+// objects, which is how multi-tab behavior (SSE pushes) gets checked. Uncaught page exceptions and
 // console.error lines are printed to stderr, and an uncaught exception makes
 // the exit status 2, so a scripted check fails loudly on a JS error.
 import { spawn } from "node:child_process";
@@ -74,6 +76,10 @@ const chrome = spawn(CHROME, [
   "--no-first-run",
   "--no-default-browser-check",
   "--hide-scrollbars",
+  // Multi-tab checks open more tabs with window.open from an --eval and
+  // drive them through the returned window (same origin). The blocker would
+  // allow at most one per user gesture, and an awaited fetch ends the gesture.
+  "--disable-popup-blocking",
   // Real audio output is irrelevant here (the server never opens a device);
   // this just keeps a stray Web Audio call in app.js from touching hardware.
   "--mute-audio",

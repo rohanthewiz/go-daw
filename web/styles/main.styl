@@ -849,6 +849,12 @@ input.fader::-moz-range-thumb
   border 1px solid #6e727a
   border-top none
   color #8a8f99
+  // Held in another tab (N-004). Violet, apart from this tab's cyan, the
+  // tutorial's amber ring and the miss red; listed before [data-on] so a
+  // key held here too shows as this tab's.
+  &[data-remote="1"]
+    background linear-gradient(to bottom, #e6d4ff, #9b6ad6)
+    color #1d0b33
   &[data-on="1"]
     background linear-gradient(to bottom, #7fe6ff, #16a6c9)
     color #04212b
@@ -861,6 +867,9 @@ input.fader::-moz-range-thumb
   border 1px solid #000
   z-index 2
   color #7d8496
+  &[data-remote="1"]
+    background linear-gradient(to bottom, #9a6fe0, #4e2a86)
+    color #f1e8ff
   &[data-on="1"]
     background linear-gradient(to bottom, #2fc4e8, #0b7b96)
     color #e8feff

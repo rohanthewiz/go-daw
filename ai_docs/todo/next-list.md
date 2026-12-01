@@ -30,13 +30,9 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (Closed, Non-goals, or a move between the three).
 - Open, Validate and Roadmap each stay in ID order.
 
-**Next ID:** N-053
+**Next ID:** N-054
 
 ## Open
-
-- **N-004** · raised `2026-0729-1451-virtual-piano` · value low
-  Multi-client key highlighting via a new SSE event type (notes played in one
-  browser light keys in every open browser).
 
 - **N-015** · raised `2026-0731-0731-soundfont-source` · value low
   Expose meltysynth reverb/chorus enable as an `sfont` source param, in case
@@ -79,11 +75,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
 - **N-023** · raised `2026-0731-1728-tutorial-countin-toggle` · value low
   Split the count-in toggle "if desired": Listen keeps its count-in while Start
   obeys the setting (one line at the `countIn()` gate).
-
-- **N-025** · raised `2026-0731-1747-bass-xpander-cross-fader-plugins` · value medium
-  SSE-push param changes so linked `cross_fader` sliders (shared package-level
-  `position`) update live across channel panels; today they show a stale
-  position until reload.
 
 - **N-026** · raised `2026-0731-1747-bass-xpander-cross-fader-plugins` · value low
   Dedicated crossfader UI control (big horizontal fader) instead of the
@@ -132,15 +123,12 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (count at stop, SSE `recDropped`); writing silence for the dropped span
   would keep the timeline intact.
 
-- **N-042** · raised `2026-1118-0719-reliability-pass` · value low
-  Mute (and other toggles) are set optimistically per tab and never
-  broadcast, so a second tab shows stale state and needs two clicks. Push
-  console state changes over SSE, or roll back on a failed POST.
-
 - **N-043** · raised `2026-1118-0719-reliability-pass` · value low
   Module param/remove requests address inserts by chain index captured at
   page render; a stale tab can edit the wrong module after another tab
-  edits the chain. Give module instances stable IDs.
+  edits the chain. Give module instances stable IDs. Since N-042 such a tab
+  gets a "changed in another tab, reload" toast, but nothing stops it
+  acting before it reloads.
 
 - **N-044** · raised `2026-1118-0719-reliability-pass` · value low
   Accessibility gaps: faders and slider labels have no accessible name
@@ -187,6 +175,14 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   rows, `osc.freq`, `osc.level` and `synth.level` end 7 px past the strip's
   right edge (measured at 1440 px wide with `ui_shot`). Pre-existing; first
   seen in the harness's first shot.
+
+- **N-053** · raised `2026-1201-1128-n025-n042-n004-sse-state-push` · value medium
+  Adding a module calls `SetParam(spec.ID, spec.Default)` for every param
+  (`moduleAddHandler`), so adding a second cross_fader resets the shared
+  `position` to 0 and the crossfade already set on other channels jumps.
+  Defaults are already set by each module's constructor; apply them only to
+  params the instance doesn't share, or skip the loop for modules whose
+  `GetParam` already reports a value in range.
 
 ## Validate
 
@@ -285,6 +281,25 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-025** · raised `2026-0731-1747-bass-xpander-cross-fader-plugins` · closed 2026-12-01, 2026-1201-1128-n025-n042-n004-sse-state-push
+  New `web/push.go`: every applied control change is broadcast as an SSE
+  `ctl` event (tagged with the sender's `X-Tab-Id`). A module param set reads
+  every same-type instance before and after, so cross_fader's shared
+  `position` moves the slider on each channel, in the same tab too. Checked
+  in headless Chrome across two windows; `TestModuleParamChangesFindsLinkedInstances`.
+- **N-042** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1128-n025-n042-n004-sse-state-push
+  Mutes, toggles, sliders, bus and preset/program/kit selects follow in every
+  tab (`applyCtl`, no re-post); the sender skips only its own echo. Refused
+  mutes and toggles roll back. Source/module/scene-recall changes send
+  `stale` (toast: reload); scene save/delete refetch the list in place. A
+  `gen` counter in `ctl`/`stale` and meter frames tells a tab it missed
+  changes (hidden, queue overflow) and asks for a reload. All checked in
+  headless Chrome, including a simulated hidden period.
+- **N-004** · raised `2026-0729-1451-virtual-piano` · closed 2026-12-01, 2026-1201-1128-n025-n042-n004-sse-state-push
+  `note` SSE events light keys held in other tabs (violet `data-remote`,
+  separate from this tab's `data-on`; per-tab holder sets so two tabs holding
+  one key keep it lit until both release; cleared when the stream drops).
+  Remote notes never reach the tutorial checker. Checked in headless Chrome.
 - **N-040** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1117-n032-n024-n040-ui-harness-countin-rweb
   Premise stale upstream: rweb v0.5.0 (already tagged) recovers per
   connection and refuses an over-cap Content-Length before any handler,

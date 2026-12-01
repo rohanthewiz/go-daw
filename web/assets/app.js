@@ -7,6 +7,12 @@
 
   // ---- helpers -------------------------------------------------------------
 
+  // tabId names this page load in every POST (X-Tab-Id) so the server can tag
+  // the changes it pushes back over SSE with their origin (web/push.go). A
+  // tab uses it to skip the echo of a control it just moved itself. Lowercase
+  // base-36, which is all the server accepts.
+  var tabId = Math.random().toString(36).slice(2, 12) || "tab";
+
   // ---- status toasts --------------------------------------------------------
   // Every failed request used to end at console.error, so a WAV that would
   // not load, a module that would not add, or a REC refused by the server
@@ -75,7 +81,7 @@
     var quiet = opts && opts.quiet;
     return fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Tab-Id": tabId },
       body: JSON.stringify(body || {}),
     }).then(function (r) {
       if (!r.ok) {
@@ -189,22 +195,47 @@
     var value = el.type === "checkbox" ? (el.checked ? 1 : 0) : sliderValue(el);
     if (el.type === "range") updateReadout(el, value);
 
-    var key = t + "/" + id + "/" + (el.dataset.idx || "") + "/" + param;
+    var key = ctlKey(t, id, el.dataset.idx || "", param);
     debounced(key, function () {
+      var req;
+      markSent(key);
       if (t === "ch") {
-        post("/api/channel/" + id + "/param", { name: param, value: value });
+        req = post("/api/channel/" + id + "/param", { name: param, value: value });
       } else if (t === "grp") {
-        post("/api/group/" + id + "/param", { name: param, value: value });
+        req = post("/api/group/" + id + "/param", { name: param, value: value });
       } else if (t === "master") {
-        post("/api/master/param", { name: param, value: value });
+        req = post("/api/master/param", { name: param, value: value });
       } else if (t === "src") {
-        post("/api/channel/" + id + "/source-param", { name: param, value: value });
+        req = post("/api/channel/" + id + "/source-param", { name: param, value: value });
       } else if (t === "mod") {
-        post("/api/channel/" + id + "/module/param",
+        req = post("/api/channel/" + id + "/module/param",
           { index: parseInt(el.dataset.idx, 10), id: param, value: value });
+      }
+      // A refused toggle goes back to what the console still has, instead
+      // of showing a state that never took (N-042). Sliders are left where
+      // the hand put them: the toast says the move failed, and the next
+      // drag retries.
+      if (req && el.type === "checkbox") {
+        req.then(function (r) { if (!r.ok) el.checked = !value; });
       }
     });
   }
+
+  // ctlKey names one control the way the server's pushed changes do
+  // (target/id/module index/param), shared by sendParam's debounce, the
+  // sent-echo check and applyCtl.
+  function ctlKey(t, id, idx, param) {
+    return t + "/" + id + "/" + idx + "/" + param;
+  }
+
+  // sentAt records when this tab last posted each control. The server's
+  // push of that change comes back to this tab too (it has to: a linked
+  // module param moves *other* controls here), and applying it to the
+  // control just sent would yank a slider that is still being dragged back
+  // to where it was 30 ms ago. Two seconds covers a slow round trip.
+  var sentAt = {};
+  function markSent(key) { sentAt[key] = Date.now(); }
+  function sentRecently(key) { return Date.now() - (sentAt[key] || 0) < 2000; }
 
   document.addEventListener("input", function (e) {
     var el = e.target;
@@ -259,7 +290,12 @@
       el.dataset.on = String(on);
       var t = el.dataset.target, id = el.dataset.id;
       var url = t === "ch" ? "/api/channel/" + id + "/param" : "/api/group/" + id + "/param";
-      post(url, { name: "mute", value: on });
+      markSent(ctlKey(t, id, "", "mute"));
+      // Optimistic, so the key answers at once; rolled back if the server
+      // refuses, so the button never shows a mute the console doesn't have.
+      post(url, { name: "mute", value: on }).then(function (r) {
+        if (!r.ok) el.dataset.on = String(1 - on);
+      });
       return;
     }
 
@@ -430,16 +466,19 @@
     // Synth preset switch is live like sfont-program: it rides the synth's
     // event ring and applies to the next note struck, so no rebuild/reload.
     if (el.dataset.role === "synth-preset") {
+      markSent(ctlKey("src", el.dataset.id, "", "synth.preset"));
       post("/api/channel/" + el.dataset.id + "/source-param",
         { name: "synth.preset", value: parseInt(el.value, 10) });
     }
     if (el.dataset.role === "sfont-program") {
+      markSent(ctlKey("src", el.dataset.id, "", "sfont.program"));
       post("/api/channel/" + el.dataset.id + "/source-param",
         { name: "sfont.program", value: parseInt(el.value, 10) });
     }
     // Kit switch is live like program: a channel-9 program change through the
     // synth's event ring, so no rebuild/reload.
     if (el.dataset.role === "sfont-kit") {
+      markSent(ctlKey("src", el.dataset.id, "", "sfont.kit"));
       post("/api/channel/" + el.dataset.id + "/source-param",
         { name: "sfont.kit", value: parseInt(el.value, 10) });
     }
@@ -459,6 +498,7 @@
     }
 
     if (el.dataset.role === "group-select") {
+      markSent(ctlKey("ch", el.dataset.id, "", "group"));
       post("/api/channel/" + el.dataset.id + "/group",
         { group: parseInt(el.value, 10) });
     }
@@ -492,6 +532,10 @@
   // key event matters and order must hold (a swallowed note-off is a stuck
   // note). The server side is wait-free, so per-keypress POSTs are cheap.
 
+  // pianoRemote is set below when the page has a piano: the SSE "note"
+  // handler calls it to light keys other tabs are playing (N-004).
+  var pianoRemote = null;
+
   var pianoKeys = document.getElementById("piano-keys");
   if (pianoKeys) {
     var pianoSel = document.getElementById("piano-channel");
@@ -507,6 +551,49 @@
       var el = pianoKeys.querySelector('.piano-key[data-idx="' + idx + '"]');
       if (el) el.dataset.on = on ? "1" : "0";
     }
+
+    // -- keys held in other tabs (N-004) --
+    // Shown with data-remote, a separate attribute from this tab's own
+    // data-on, so a remote note-off never unlights a key held here (and the
+    // reverse). Lit whatever channel the other tab plays: the keyboard shows
+    // what anyone is playing, which is the point for a teacher in one browser
+    // and a student in another. Remote notes never reach the tutorial
+    // checker; only this tab's noteOn/noteOff feed it.
+    //
+    // remoteHeld maps note -> {tabId: true}. Per-tab sets rather than a
+    // count, so a retriggered note-on without an off between can't leave a
+    // key lit forever.
+    var remoteHeld = {};
+    function paintRemote(note) {
+      var idx = note - base;
+      if (idx < 0 || idx > 24) return;
+      var el = pianoKeys.querySelector('.piano-key[data-idx="' + idx + '"]');
+      if (el) el.dataset.remote = remoteHeld[note] ? "1" : "0";
+    }
+    function repaintRemote() {
+      pianoKeys.querySelectorAll('.piano-key[data-remote="1"]').forEach(function (k) {
+        k.dataset.remote = "0";
+      });
+      Object.keys(remoteHeld).forEach(function (n) { paintRemote(parseInt(n, 10)); });
+    }
+    pianoRemote = {
+      note: function (src, note, on) {
+        var held = remoteHeld[note];
+        if (on) {
+          (remoteHeld[note] = held || {})[src] = true;
+        } else if (held) {
+          delete held[src];
+          if (!Object.keys(held).length) delete remoteHeld[note];
+        }
+        paintRemote(note);
+      },
+      // Called when the event stream drops: note-offs sent meanwhile are
+      // lost, so anything lit now could stay lit forever.
+      clear: function () {
+        remoteHeld = {};
+        repaintRemote();
+      },
+    };
 
     // Every input route (mouse, computer keyboard, MIDI, tutorial demo)
     // funnels through these two calls, so the tutorial checker taps them here
@@ -588,6 +675,8 @@
       pianoKeys.querySelectorAll('.piano-key[data-on="1"]').forEach(function (k) {
         k.dataset.on = "0";
       });
+      // Remote keys are tracked by pitch, so they can be redrawn exactly.
+      repaintRemote();
       // Re-aim tutorial guides: after a shift, the highlighted keys would
       // point at different pitches than the lesson expects.
       if (tutActive) guideStep();
@@ -1830,24 +1919,170 @@
     es = new EventSource("/events");
     es.onopen = function () { if (connDot) connDot.dataset.live = "1"; };
     es.onerror = function () { if (connDot) connDot.dataset.live = "0"; };
-    es.onmessage = onMeters;
+    es.onmessage = onEvent;
   }
   function disconnectMeters() {
     if (!es) return;
     es.close();
     es = null;
     if (connDot) connDot.dataset.live = "0";
+    if (pianoRemote) pianoRemote.clear();
   }
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) disconnectMeters();
     else connectMeters();
   });
 
-  function onMeters(e) {
+  // One stream carries everything the server pushes (web/push.go): meter
+  // frames, other tabs' control changes, piano keys, and "structure
+  // changed" notices.
+  function onEvent(e) {
     var msg;
     try { msg = JSON.parse(e.data); } catch (_) { return; }
-    if (msg.type !== "meters" || !msg.data) return;
-    var d = msg.data;
+    if (!msg || !msg.data) return;
+    switch (msg.type) {
+      case "meters": return onMeters(msg.data);
+      case "ctl": return onCtl(msg.data);
+      case "note": return onNote(msg.data);
+      case "stale": return onStale(msg.data);
+    }
+  }
+
+  // ---- console state pushed from other tabs (N-025, N-042) ----
+
+  // lastGen is the gen of the last "ctl"/"stale" event this tab applied.
+  // Meter frames repeat the server's current gen, broadcast in order with
+  // those events, so a frame with a different gen means this tab missed
+  // changes: its stream was closed while hidden, or its queue overflowed.
+  // Changes are pushed, not snapshotted, so the honest fix is a reload,
+  // which the toast asks for once per gap. null until the first frame: the
+  // page was rendered from current state just before the stream opened.
+  var lastGen = null;
+  function warnMissed() {
+    toast("Controls were changed while this tab wasn't listening. Reload to see the current settings.", "warn");
+  }
+  // checkGen: a meter frame repeats the current gen.
+  function checkGen(gen) {
+    if (typeof gen !== "number") return;
+    if (lastGen !== null && gen !== lastGen) warnMissed();
+    lastGen = gen;
+  }
+  // eventGen: each "ctl"/"stale" event is exactly one past the last.
+  function eventGen(gen) {
+    if (typeof gen !== "number") return;
+    if (lastGen !== null && gen !== lastGen + 1) warnMissed();
+    lastGen = gen;
+  }
+
+  // heldEl is the control under a pressed pointer. Another tab's change to
+  // it is skipped while it is held: the hand on it wins, and its next move
+  // is posted (and pushed to the other tab) anyway.
+  var heldEl = null;
+  document.addEventListener("pointerdown", function (e) { heldEl = e.target; }, true);
+  document.addEventListener("pointerup", function () { heldEl = null; }, true);
+  document.addEventListener("pointercancel", function () { heldEl = null; }, true);
+
+  function onCtl(d) {
+    eventGen(d.gen);
+    (d.ch || []).forEach(function (c) {
+      var id = String(c.id || 0), idx = c.t === "mod" ? String(c.idx || 0) : "";
+      var key = ctlKey(c.t, id, idx, c.p);
+      if (d.src === tabId && sentRecently(key)) return; // our own echo
+      if (pending[key]) return; // being moved here right now (debounce in flight)
+      applyCtl(c, id, idx);
+    });
+  }
+
+  // Selects that post through data-role handlers rather than the generic
+  // data-param path, by the param name the server pushes.
+  var ctlSelectRole = {
+    "synth.preset": "synth-preset",
+    "sfont.program": "sfont-program",
+    "sfont.kit": "sfont-kit",
+  };
+
+  // applyCtl sets one control to a pushed value without posting it back:
+  // it writes .value/.checked/data-on directly and never dispatches
+  // input/change, so no listener here sends it to the server again.
+  function applyCtl(c, id, idx) {
+    var el;
+    if (c.p === "mute" && (c.t === "ch" || c.t === "grp")) {
+      el = document.querySelector('.mute-btn[data-target="' + c.t + '"][data-id="' + id + '"]');
+      if (el) el.dataset.on = c.v >= 0.5 ? "1" : "0";
+      return;
+    }
+    if (c.t === "ch" && c.p === "group") {
+      el = document.querySelector('select[data-role="group-select"][data-id="' + id + '"]');
+      if (el) el.value = String(c.v);
+      return;
+    }
+    if (c.t === "src" && ctlSelectRole[c.p]) {
+      el = document.querySelector('select[data-role="' + ctlSelectRole[c.p] + '"][data-id="' + id + '"]');
+      if (el) el.value = String(c.v);
+      return;
+    }
+    var sel = '[data-target="' + c.t + '"][data-param="' + CSS.escape(c.p) + '"]';
+    if (c.t !== "master") sel += '[data-id="' + id + '"]';
+    if (c.t === "mod") sel += '[data-idx="' + idx + '"]';
+    el = document.querySelector(sel);
+    if (!el || el === heldEl) return;
+    if (el.type === "checkbox") {
+      el.checked = c.v >= 0.5;
+    } else if (el.type === "range") {
+      el.value = sliderPos(el, c.v);
+      updateReadout(el, c.v);
+    }
+  }
+
+  // sliderPos is sliderValue's inverse: the position a range input needs to
+  // show value v (log sliders run 0..1000 between data-min and data-max).
+  function sliderPos(el, v) {
+    if (el.dataset.log === "1") {
+      var min = parseFloat(el.dataset.min), max = parseFloat(el.dataset.max);
+      if (!(v > 0) || !(min > 0) || !(max > min)) return el.value;
+      return String(1000 * Math.log(v / min) / Math.log(max / min));
+    }
+    return String(v);
+  }
+
+  // Keys other tabs play light here too (N-004); this tab's own keys are
+  // already lit locally, so its echo is skipped.
+  function onNote(d) {
+    if (d.src === tabId || !pianoRemote) return;
+    pianoRemote.note(d.src || "?", d.note, d.on);
+  }
+
+  // Structure changed in another tab. The saved-scene list is refetched in
+  // place; anything that reshapes strips (a source swap, a module added or
+  // removed, a scene recalled) is server-rendered, so the tab is told to
+  // reload rather than reloaded under the player: a reload would stop this
+  // tab's metronome and any lesson in progress.
+  function onStale(d) {
+    eventGen(d.gen);
+    if (d.src === tabId) return; // this tab reloads itself after its own change
+    if (d.what === "scenes") return refreshScenes();
+    toast("The console was changed in another tab (a source, module or scene). Reload to see it.", "warn");
+  }
+
+  function refreshScenes() {
+    fetch("/api/scenes").then(function (r) { return r.ok ? r.json() : null; }).then(function (list) {
+      var sel = document.getElementById("scene-list");
+      if (!list || !sel) return;
+      var keep = sel.value;
+      while (sel.options.length > 1) sel.remove(1); // option 0 is the "scenes…" prompt
+      list.forEach(function (sc) {
+        var o = document.createElement("option");
+        o.value = sc.name;
+        o.textContent = sc.name;
+        sel.appendChild(o);
+      });
+      sel.value = keep;
+      if (sel.selectedIndex < 0) sel.selectedIndex = 0;
+    }, function () { /* the next change retries; a list is not worth a toast */ });
+  }
+
+  function onMeters(d) {
+    checkGen(d.gen);
 
     (d.faults || []).forEach(function (n, i) { markFault(i + 1, n); });
     if (d.masterFaults && faultSeen.master !== d.masterFaults) {

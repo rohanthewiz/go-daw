@@ -199,6 +199,7 @@ func (srv *Server) channelParamHandler(ctx rweb.Context) error {
 	if err := ch.ApplyParam(req.Name, req.Value); err != nil {
 		return fail(ctx, err, 400)
 	}
+	srv.pushCtl(ctx, ctlChange{T: "ch", ID: ch.ID, Param: req.Name, V: req.Value})
 	return ok(ctx)
 }
 
@@ -215,20 +216,26 @@ func (srv *Server) sourceParamHandler(ctx rweb.Context) error {
 	if err != nil {
 		return fail(ctx, err, 400)
 	}
+	// v is the value as applied (clamped, rounded to an index, or 0/1),
+	// which is what other tabs are told; see pushCtl.
+	v := req.Value
 	switch src := ch.Source().(type) {
 	case *source.Oscillator:
 		switch req.Name {
 		case "osc.freq":
-			src.FreqHz.Set(mixer.ClampOscFreq(req.Value))
+			v = mixer.ClampOscFreq(req.Value)
+			src.FreqHz.Set(v)
 		case "osc.level":
-			src.LevelDB.Set(mixer.ClampSourceLevel(req.Value))
+			v = mixer.ClampSourceLevel(req.Value)
+			src.LevelDB.Set(v)
 		default:
 			return fail(ctx, serr.New("unknown source parameter", "param", req.Name), 400)
 		}
 	case *source.PolySynth:
 		switch req.Name {
 		case "synth.level":
-			src.LevelDB.Set(mixer.ClampSourceLevel(req.Value))
+			v = mixer.ClampSourceLevel(req.Value)
+			src.LevelDB.Set(v)
 		case "synth.preset":
 			// Live like sfont.program: queued through the synth's event ring
 			// and latched per note-on, so sounding notes keep their timbre.
@@ -239,42 +246,50 @@ func (srv *Server) sourceParamHandler(ctx rweb.Context) error {
 				return fail(ctx, serr.New("synth preset out of range", "preset", strconv.Itoa(i)), 400)
 			}
 			src.SetPreset(i)
+			v = float64(i)
 		default:
 			return fail(ctx, serr.New("unknown source parameter", "param", req.Name), 400)
 		}
 	case *source.SFSynth:
 		switch req.Name {
 		case "sfont.level":
-			src.LevelDB.Set(mixer.ClampSourceLevel(req.Value))
+			v = mixer.ClampSourceLevel(req.Value)
+			src.LevelDB.Set(v)
 		case "sfont.program":
 			// Program changes are live (queued through the synth's event ring),
 			// so switching instruments never rebuilds the source or drops notes.
 			src.SetProgram(int(req.Value))
+			v = float64(src.Program())
 		case "sfont.drums":
 			// Live too: the toggle rides the ring, releasing sounding notes
 			// before rerouting to the GM percussion channel.
 			src.SetDrums(req.Value >= 0.5)
+			v = boolV(req.Value >= 0.5)
 		case "sfont.kit":
 			// Kit select is a program change on the percussion channel — live
 			// through the ring like program, so switching kits never rebuilds.
 			src.SetDrumKit(int(req.Value))
+			v = float64(int(req.Value))
 		default:
 			return fail(ctx, serr.New("unknown source parameter", "param", req.Name), 400)
 		}
 	case *source.MidiPlayer:
 		switch req.Name {
 		case "midi.level":
-			src.LevelDB.Set(mixer.ClampSourceLevel(req.Value))
+			v = mixer.ClampSourceLevel(req.Value)
+			src.LevelDB.Set(v)
 		case "midi.loop":
 			// Control-plane atomic latched by the audio thread at play time;
 			// mid-song toggles apply on the next play (sequencer limitation).
 			src.SetLoop(req.Value >= 0.5)
+			v = boolV(req.Value >= 0.5)
 		default:
 			return fail(ctx, serr.New("unknown source parameter", "param", req.Name), 400)
 		}
 	default:
 		return fail(ctx, serr.New("channel source has no adjustable parameters"), 400)
 	}
+	srv.pushCtl(ctx, ctlChange{T: "src", ID: ch.ID, Param: req.Name, V: v})
 	return ok(ctx)
 }
 
@@ -352,6 +367,7 @@ func (srv *Server) noteHandler(ctx rweb.Context) error {
 	} else {
 		syn.NoteOff(req.Note)
 	}
+	srv.pushNote(ctx, ch.ID, req.Note, req.On)
 	return ok(ctx)
 }
 
@@ -396,6 +412,7 @@ func (srv *Server) channelSourceHandler(ctx rweb.Context) error {
 	if err := srv.engine.Console.SetChannelSource(ch, req); err != nil {
 		return fail(ctx, err, 400)
 	}
+	srv.pushStale(ctx, staleLayout)
 	return ok(ctx)
 }
 
@@ -414,6 +431,7 @@ func (srv *Server) channelGroupHandler(ctx rweb.Context) error {
 		return fail(ctx, serr.New("group out of range"), 400)
 	}
 	ch.GroupIdx.Store(int32(req.Group))
+	srv.pushCtl(ctx, ctlChange{T: "ch", ID: ch.ID, Param: "group", V: float64(req.Group)})
 	return ok(ctx)
 }
 
@@ -443,6 +461,7 @@ func (srv *Server) moduleAddHandler(ctx rweb.Context) error {
 		m.SetParam(spec.ID, spec.Default)
 	}
 	ch.AddModule(m)
+	srv.pushStale(ctx, staleLayout)
 	return ok(ctx)
 }
 
@@ -460,6 +479,7 @@ func (srv *Server) moduleRemoveHandler(ctx rweb.Context) error {
 	if err := ch.RemoveModule(req.Index); err != nil {
 		return fail(ctx, err, 400)
 	}
+	srv.pushStale(ctx, staleLayout)
 	return ok(ctx)
 }
 
@@ -480,12 +500,18 @@ func (srv *Server) moduleParamHandler(ctx rweb.Context) error {
 	if req.Index < 0 || req.Index >= len(mods) {
 		return fail(ctx, serr.New("module index out of range"), 400)
 	}
+	// Every instance of this module type is read before and after the set,
+	// so a param the type shares between instances (cross_fader's linked
+	// position) moves the matching slider on every channel, in every tab.
+	m := mods[req.Index]
+	readings := sameTypeParams(srv.engine.Console, m.Name(), req.ID)
 	// Clamped to the module's declared range (and unknown IDs rejected):
 	// see mixer.SetModuleParam for the values that otherwise hang or
 	// poison the audio thread.
-	if err := mixer.SetModuleParam(mods[req.Index], req.ID, req.Value); err != nil {
+	if err := mixer.SetModuleParam(m, req.ID, req.Value); err != nil {
 		return fail(ctx, err, 400)
 	}
+	srv.pushCtl(ctx, moduleParamChanges(readings, req.ID)...)
 	return ok(ctx)
 }
 
@@ -503,14 +529,18 @@ func (srv *Server) groupParamHandler(ctx rweb.Context) error {
 	if err != nil {
 		return fail(ctx, err, 400)
 	}
+	v := req.Value
 	switch req.Name {
 	case "gain":
-		g.GainDB.Set(clamp(req.Value, -60, 12))
+		v = clamp(req.Value, -60, 12)
+		g.GainDB.Set(v)
 	case "mute":
-		g.Mute.Store(req.Value >= 0.5)
+		v = boolV(req.Value >= 0.5)
+		g.Mute.Store(v == 1)
 	default:
 		return fail(ctx, serr.New("unknown group parameter", "param", req.Name), 400)
 	}
+	srv.pushCtl(ctx, ctlChange{T: "grp", ID: id, Param: req.Name, V: v})
 	return ok(ctx)
 }
 
@@ -521,7 +551,9 @@ func (srv *Server) masterParamHandler(ctx rweb.Context) error {
 	}
 	switch req.Name {
 	case "gain":
-		srv.engine.Console.Master.GainDB.Set(clamp(req.Value, -60, 12))
+		v := clamp(req.Value, -60, 12)
+		srv.engine.Console.Master.GainDB.Set(v)
+		srv.pushCtl(ctx, ctlChange{T: "master", Param: req.Name, V: v})
 	default:
 		return fail(ctx, serr.New("unknown master parameter", "param", req.Name), 400)
 	}
@@ -574,6 +606,7 @@ func (srv *Server) sceneSaveHandler(ctx rweb.Context) error {
 		return fail(ctx, err, 500)
 	}
 	logger.Info("Scene saved", "name", req.Name)
+	srv.pushStale(ctx, staleScenes)
 	return ok(ctx)
 }
 
@@ -595,6 +628,7 @@ func (srv *Server) sceneRecallHandler(ctx rweb.Context) error {
 		return fail(ctx, err, 500)
 	}
 	logger.Info("Scene recalled", "name", req.Name)
+	srv.pushStale(ctx, staleLayout)
 	// warnings lists what could not be restored (missing files, unloaded
 	// plugins); the client shows them after the reload rather than leaving
 	// a silent channel unexplained.
@@ -609,6 +643,7 @@ func (srv *Server) sceneDeleteHandler(ctx rweb.Context) error {
 	if err := srv.store.Delete(req.Name); err != nil {
 		return fail(ctx, err, 500)
 	}
+	srv.pushStale(ctx, staleScenes)
 	return ok(ctx)
 }
 

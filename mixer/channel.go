@@ -107,9 +107,30 @@ func NewChannel(id int, sampleRate float64, maxBlock int) *Channel {
 // Positions past 63 are not tracked; a panic there is still contained for
 // the block, just retried next block. (A strip with 64 inserts is not a
 // realistic console.)
+//
+// ids runs parallel to mods: each insert's stable instance ID (N-043). An
+// index names a *position*, and positions shift whenever another tab adds
+// or removes an insert, so a page rendered before the edit would address
+// the wrong module by index. An ID names the *instance*, so a stale request
+// either reaches the module it meant or fails as "no longer here". IDs come
+// from one process-wide counter and are never reused; they are not saved in
+// scenes (a recalled chain gets fresh ones, and the page reloads anyway).
 type insertChain struct {
 	mods   []module.AudioModule
+	ids    []uint64
 	failed atomic.Uint64
+}
+
+// moduleIDs hands out insert instance IDs. Starts at 1, so 0 can mean "no
+// ID given" on the wire.
+var moduleIDs atomic.Uint64
+
+func newModuleIDs(n int) []uint64 {
+	ids := make([]uint64, n)
+	for i := range ids {
+		ids[i] = moduleIDs.Add(1)
+	}
+	return ids
 }
 
 // Name returns the display name.
@@ -132,49 +153,100 @@ func (c *Channel) SetSource(s source.Source) { c.src.Store(&s) }
 // Modules returns the current insert chain (read-only snapshot).
 func (c *Channel) Modules() []module.AudioModule { return c.modules.Load().mods }
 
+// ModulesWithIDs returns the chain and its instance IDs from one snapshot,
+// so mods[i] is the instance ids[i] names (two separate calls could straddle
+// an edit). Read-only.
+func (c *Channel) ModulesWithIDs() ([]module.AudioModule, []uint64) {
+	ch := c.modules.Load()
+	return ch.mods, ch.ids
+}
+
+// ErrModuleGone is returned when a module ID no longer names an insert on
+// the channel: another tab removed it, or a scene recall replaced the chain.
+var ErrModuleGone = serr.New("that module is no longer on this channel (the chain was changed elsewhere); reload to see the current chain")
+
+// ModuleByID finds the insert with instance ID id and its current position.
+func (c *Channel) ModuleByID(id uint64) (module.AudioModule, int, error) {
+	ch := c.modules.Load()
+	for i, mid := range ch.ids {
+		if mid == id {
+			return ch.mods[i], i, nil
+		}
+	}
+	return nil, -1, ErrModuleGone
+}
+
 // editModules applies a copy-on-write edit with a compare-and-swap retry.
 // A plain load-modify-store would let two overlapping requests (two tabs, a
 // double click) each copy the same old chain, and the second Store would
 // silently discard the first one's module. With CAS the loser re-reads the
-// winner's chain and re-applies its edit on top. edit must not mutate old.
+// winner's chain and re-applies its edit on top. edit must not mutate old;
+// it returns the new chain's modules and their IDs, kept parallel.
 // Control plane only; the audio thread never writes this pointer.
-func (c *Channel) editModules(edit func(old []module.AudioModule) ([]module.AudioModule, error)) error {
+func (c *Channel) editModules(edit func(old *insertChain) ([]module.AudioModule, []uint64, error)) error {
 	for {
 		cur := c.modules.Load()
-		next, err := edit(cur.mods)
+		mods, ids, err := edit(cur)
 		if err != nil {
 			return err
 		}
-		if c.modules.CompareAndSwap(cur, &insertChain{mods: next}) {
+		if c.modules.CompareAndSwap(cur, &insertChain{mods: mods, ids: ids}) {
 			return nil
 		}
 	}
 }
 
-// AddModule appends a module copy-on-write (control plane).
-func (c *Channel) AddModule(m module.AudioModule) {
-	_ = c.editModules(func(old []module.AudioModule) ([]module.AudioModule, error) {
-		next := make([]module.AudioModule, len(old), len(old)+1)
-		copy(next, old)
-		return append(next, m), nil
+// AddModule appends a module copy-on-write (control plane) and returns the
+// instance ID it was given.
+func (c *Channel) AddModule(m module.AudioModule) uint64 {
+	id := newModuleIDs(1)[0] // drawn once: a CAS retry must not burn IDs
+	_ = c.editModules(func(old *insertChain) ([]module.AudioModule, []uint64, error) {
+		mods := make([]module.AudioModule, len(old.mods), len(old.mods)+1)
+		copy(mods, old.mods)
+		ids := make([]uint64, len(old.ids), len(old.ids)+1)
+		copy(ids, old.ids)
+		return append(mods, m), append(ids, id), nil
 	})
+	return id
 }
 
-// SetModules replaces the whole insert chain (control plane, e.g. scene recall).
+// SetModules replaces the whole insert chain (control plane, e.g. scene
+// recall). Every insert gets a fresh ID: a request naming an instance from
+// the old chain must fail rather than reach whatever now sits there.
 func (c *Channel) SetModules(chain []module.AudioModule) {
-	c.modules.Store(&insertChain{mods: chain})
+	c.modules.Store(&insertChain{mods: chain, ids: newModuleIDs(len(chain))})
 }
 
 // RemoveModule drops the module at idx copy-on-write (control plane).
+// Prefer RemoveModuleID from anything a stale page can send.
 func (c *Channel) RemoveModule(idx int) error {
-	return c.editModules(func(old []module.AudioModule) ([]module.AudioModule, error) {
-		if idx < 0 || idx >= len(old) {
-			return nil, serr.New("module index out of range")
+	return c.editModules(func(old *insertChain) ([]module.AudioModule, []uint64, error) {
+		if idx < 0 || idx >= len(old.mods) {
+			return nil, nil, serr.New("module index out of range")
 		}
-		next := make([]module.AudioModule, 0, len(old)-1)
-		next = append(next, old[:idx]...)
-		return append(next, old[idx+1:]...), nil
+		return without(old.mods, idx), without(old.ids, idx), nil
 	})
+}
+
+// RemoveModuleID drops the insert with instance ID id (control plane). The
+// position is looked up inside the CAS loop, so it is right for the chain
+// the edit actually lands on.
+func (c *Channel) RemoveModuleID(id uint64) error {
+	return c.editModules(func(old *insertChain) ([]module.AudioModule, []uint64, error) {
+		for i, mid := range old.ids {
+			if mid == id {
+				return without(old.mods, i), without(old.ids, i), nil
+			}
+		}
+		return nil, nil, ErrModuleGone
+	})
+}
+
+// without returns a copy of s minus element i.
+func without[T any](s []T, i int) []T {
+	out := make([]T, 0, len(s)-1)
+	out = append(out, s[:i]...)
+	return append(out, s[i+1:]...)
 }
 
 // FailedModules reports which inserts have been bypassed after panicking,

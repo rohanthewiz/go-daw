@@ -123,13 +123,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (count at stop, SSE `recDropped`); writing silence for the dropped span
   would keep the timeline intact.
 
-- **N-043** · raised `2026-1118-0719-reliability-pass` · value low
-  Module param/remove requests address inserts by chain index captured at
-  page render; a stale tab can edit the wrong module after another tab
-  edits the chain. Give module instances stable IDs. Since N-042 such a tab
-  gets a "changed in another tab, reload" toast, but nothing stops it
-  acting before it reloads.
-
 - **N-044** · raised `2026-1118-0719-reliability-pass` · value low
   Accessibility gaps: faders and slider labels have no accessible name
   (`<label>` not bound to its input), log sliders expose 0..1000 instead of
@@ -273,6 +266,15 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-043** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1138-n053-n043-module-ids
+  Each insert gets a process-wide, never-reused instance ID kept parallel to
+  the chain (`insertChain.ids`; `AddModule` returns it, `SetModules` issues
+  fresh ones). Pages render `data-mid`; app.js sends `mid` on module
+  param/remove and pushes address inserts by it. A gone ID is a 409
+  (`ErrModuleGone`); `index` still works for scripts. Tests:
+  `TestModuleIDsSurviveChainEdits`, `TestConcurrentAddModuleIDsUnique` (-race).
+  Headless two-window check: a stale tab's slider reached the right module
+  after a removal shifted it, its stale remove was refused.
 - **N-053** · raised `2026-1201-1128-n025-n042-n004-sse-state-push` · closed 2026-12-01, 2026-1201-1138-n053-n043-module-ids
   New `Console.SetModuleDefaults` (`mixer/modules.go`) replaces the
   default loop in `moduleAddHandler`: a param the new instance already reads

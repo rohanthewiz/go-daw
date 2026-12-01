@@ -1,6 +1,7 @@
 package mixer
 
 import (
+	"errors"
 	"math"
 	"testing"
 
@@ -486,5 +487,80 @@ func TestSetModuleDefaultsKeepsSharedParams(t *testing.T) {
 	c.SetModuleDefaults(other)
 	if other.params["depth"] != 0.5 {
 		t.Errorf("unshared module depth = %v, want default 0.5", other.params["depth"])
+	}
+}
+
+// TestModuleIDsSurviveChainEdits (N-043): an insert keeps its instance ID
+// while others are added and removed around it, so a request naming it
+// reaches it at its new position; an ID that no longer names an insert is
+// refused with ErrModuleGone instead of hitting whatever took its slot; and
+// a replaced chain (scene recall) gets fresh IDs.
+func TestModuleIDsSurviveChainEdits(t *testing.T) {
+	ch := NewChannel(1, testRate, testBlock)
+	a, b, c := &fakeModule{}, &fakeModule{}, &fakeModule{}
+	ida, idb, idc := ch.AddModule(a), ch.AddModule(b), ch.AddModule(c)
+	if ida == 0 || ida == idb || idb == idc || ida == idc {
+		t.Fatalf("ids not distinct and nonzero: %d %d %d", ida, idb, idc)
+	}
+
+	// Another tab removes a: b and c shift down one slot.
+	if err := ch.RemoveModuleID(ida); err != nil {
+		t.Fatal(err)
+	}
+	if m, i, err := ch.ModuleByID(idc); err != nil || m != c || i != 1 {
+		t.Fatalf("ModuleByID(c) = %v,%d,%v; want c at 1", m, i, err)
+	}
+	// A stale page still naming a: refused, nothing else removed.
+	if err := ch.RemoveModuleID(ida); !errors.Is(err, ErrModuleGone) {
+		t.Fatalf("removing a gone id: err=%v, want ErrModuleGone", err)
+	}
+	if _, _, err := ch.ModuleByID(ida); !errors.Is(err, ErrModuleGone) {
+		t.Fatalf("ModuleByID(gone) err=%v, want ErrModuleGone", err)
+	}
+	mods, ids := ch.ModulesWithIDs()
+	if len(mods) != 2 || mods[0] != b || ids[0] != idb || mods[1] != c || ids[1] != idc {
+		t.Fatalf("chain after edits: %v %v", mods, ids)
+	}
+
+	// Index-based removal keeps ids parallel too.
+	if err := ch.RemoveModule(0); err != nil {
+		t.Fatal(err)
+	}
+	if mods, ids = ch.ModulesWithIDs(); len(mods) != 1 || mods[0] != c || ids[0] != idc {
+		t.Fatalf("after RemoveModule(0): %v %v", mods, ids)
+	}
+
+	// Recall replaces the chain: same module object, new identity.
+	ch.SetModules([]module.AudioModule{c})
+	if _, ids = ch.ModulesWithIDs(); ids[0] == idc || ids[0] == 0 {
+		t.Fatalf("SetModules kept id %d, want a fresh one", ids[0])
+	}
+	if _, _, err := ch.ModuleByID(idc); !errors.Is(err, ErrModuleGone) {
+		t.Fatal("an id from the replaced chain still resolves")
+	}
+}
+
+// TestConcurrentAddModuleIDsUnique: the CAS retry in AddModule must keep
+// the ID it drew, so concurrent adds end with one distinct ID per module.
+// Run with -race.
+func TestConcurrentAddModuleIDsUnique(t *testing.T) {
+	ch := NewChannel(1, testRate, testBlock)
+	const n = 50
+	got := make(chan uint64, n)
+	for range n {
+		go func() { got <- ch.AddModule(&fakeModule{}) }()
+	}
+	returned := map[uint64]bool{}
+	for range n {
+		returned[<-got] = true
+	}
+	mods, ids := ch.ModulesWithIDs()
+	if len(mods) != n || len(ids) != n || len(returned) != n {
+		t.Fatalf("mods=%d ids=%d distinct returned=%d, want %d each", len(mods), len(ids), len(returned), n)
+	}
+	for _, id := range ids {
+		if !returned[id] {
+			t.Fatalf("chain id %d was never returned by AddModule", id)
+		}
 	}
 }

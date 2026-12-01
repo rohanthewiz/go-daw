@@ -50,10 +50,10 @@ func TestModuleParamChangesFindsLinkedInstances(t *testing.T) {
 	sharedPos = 0
 	con := mixer.NewConsole(3, 0, 48000, 256)
 	a, b := &fakeLinked{}, &fakeLinked{}
-	con.Channels[0].AddModule(a)
+	midA := con.Channels[0].AddModule(a)
 	con.Channels[1].AddModule(&fakeOther{})
-	con.Channels[1].AddModule(b) // index 1 on channel 2
-	con.Channels[2].AddModule(&fakeLinked{})
+	midB := con.Channels[1].AddModule(b) // index 1 on channel 2
+	midC := con.Channels[2].AddModule(&fakeLinked{})
 
 	set := func(m module.AudioModule, id string, v float64) []ctlChange {
 		readings := sameTypeParams(con, m.Name(), id)
@@ -63,9 +63,9 @@ func TestModuleParamChangesFindsLinkedInstances(t *testing.T) {
 
 	got := set(a, "pos", 0.7)
 	want := []ctlChange{
-		{T: "mod", ID: 1, Idx: 0, Param: "pos", V: 0.7},
-		{T: "mod", ID: 2, Idx: 1, Param: "pos", V: 0.7},
-		{T: "mod", ID: 3, Idx: 0, Param: "pos", V: 0.7},
+		{T: "mod", ID: 1, Idx: 0, Mid: midA, Param: "pos", V: 0.7},
+		{T: "mod", ID: 2, Idx: 1, Mid: midB, Param: "pos", V: 0.7},
+		{T: "mod", ID: 3, Idx: 0, Mid: midC, Param: "pos", V: 0.7},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("shared param: got %+v, want %+v", got, want)
@@ -77,7 +77,7 @@ func TestModuleParamChangesFindsLinkedInstances(t *testing.T) {
 	}
 
 	got = set(b, "side", 1)
-	if len(got) != 1 || got[0] != (ctlChange{T: "mod", ID: 2, Idx: 1, Param: "side", V: 1}) {
+	if len(got) != 1 || got[0] != (ctlChange{T: "mod", ID: 2, Idx: 1, Mid: midB, Param: "side", V: 1}) {
 		t.Errorf("per-instance param: got %+v, want only channel 2's", got)
 	}
 

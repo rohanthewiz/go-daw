@@ -57,10 +57,11 @@ import (
 // fields mirror the data attributes app.js addresses controls by:
 // data-target, data-id, data-idx, data-param.
 type ctlChange struct {
-	T     string  `json:"t"`            // "ch" | "grp" | "master" | "src" | "mod"
-	ID    int     `json:"id,omitempty"` // channel or group number (1-based); 0 for master
-	Idx   int     `json:"idx"`          // module chain index (t == "mod" only; 0 is a real index)
-	Param string  `json:"p"`            // param name (data-param), or "group" for bus routing
+	T     string  `json:"t"`             // "ch" | "grp" | "master" | "src" | "mod"
+	ID    int     `json:"id,omitempty"`  // channel or group number (1-based); 0 for master
+	Idx   int     `json:"idx"`           // module chain index (t == "mod" only; 0 is a real index)
+	Mid   uint64  `json:"mid,omitempty"` // module instance ID (t == "mod"); tabs address inserts by it
+	Param string  `json:"p"`             // param name (data-param), or "group" for bus routing
 	V     float64 `json:"v"`
 }
 
@@ -158,6 +159,7 @@ func boolV(on bool) float64 {
 // change so the after-reading can show which instances it moved.
 type linkedParam struct {
 	ch, idx int
+	mid     uint64
 	m       module.AudioModule
 	before  float64
 }
@@ -170,9 +172,10 @@ type linkedParam struct {
 func sameTypeParams(con *mixer.Console, name, id string) []linkedParam {
 	var out []linkedParam
 	for _, ch := range con.Channels {
-		for i, m := range ch.Modules() {
+		mods, ids := ch.ModulesWithIDs()
+		for i, m := range mods {
 			if m.Name() == name {
-				out = append(out, linkedParam{ch: ch.ID, idx: i, m: m, before: m.GetParam(id)})
+				out = append(out, linkedParam{ch: ch.ID, idx: i, mid: ids[i], m: m, before: m.GetParam(id)})
 			}
 		}
 	}
@@ -186,7 +189,7 @@ func moduleParamChanges(readings []linkedParam, id string) []ctlChange {
 	var out []ctlChange
 	for _, r := range readings {
 		if v := r.m.GetParam(id); v != r.before {
-			out = append(out, ctlChange{T: "mod", ID: r.ch, Idx: r.idx, Param: id, V: v})
+			out = append(out, ctlChange{T: "mod", ID: r.ch, Idx: r.idx, Mid: r.mid, Param: id, V: v})
 		}
 	}
 	return out

@@ -195,7 +195,8 @@
     var value = el.type === "checkbox" ? (el.checked ? 1 : 0) : sliderValue(el);
     if (el.type === "range") updateReadout(el, value);
 
-    var key = ctlKey(t, id, el.dataset.idx || "", param);
+    // Inserts are keyed by instance ID (data-mid, N-043), not position.
+    var key = ctlKey(t, id, el.dataset.mid || el.dataset.idx || "", param);
     debounced(key, function () {
       var req;
       markSent(key);
@@ -208,8 +209,10 @@
       } else if (t === "src") {
         req = post("/api/channel/" + id + "/source-param", { name: param, value: value });
       } else if (t === "mod") {
+        // mid names the instance; the server refuses (409) if another tab
+        // removed it, instead of setting whatever module now sits at index.
         req = post("/api/channel/" + id + "/module/param",
-          { index: parseInt(el.dataset.idx, 10), id: param, value: value });
+          { index: parseInt(el.dataset.idx, 10), mid: midOf(el), id: param, value: value });
       }
       // A refused toggle goes back to what the console still has, instead
       // of showing a state that never took (N-042). Sliders are left where
@@ -221,9 +224,13 @@
     });
   }
 
+  // midOf reads an insert's instance ID (0 when absent, which the server
+  // treats as "use index").
+  function midOf(el) { return parseInt(el.dataset.mid || "0", 10) || 0; }
+
   // ctlKey names one control the way the server's pushed changes do
-  // (target/id/module index/param), shared by sendParam's debounce, the
-  // sent-echo check and applyCtl.
+  // (target/id/module instance ID/param), shared by sendParam's debounce,
+  // the sent-echo check and applyCtl.
   function ctlKey(t, id, idx, param) {
     return t + "/" + id + "/" + idx + "/" + param;
   }
@@ -381,7 +388,7 @@
 
     if (el.dataset && el.dataset.role === "mod-remove") {
       post("/api/channel/" + el.dataset.id + "/module/remove",
-        { index: parseInt(el.dataset.idx, 10) }).then(function (r) {
+        { index: parseInt(el.dataset.idx, 10), mid: midOf(el) }).then(function (r) {
         if (r.ok) location.reload();
       });
       return;
@@ -1985,7 +1992,9 @@
   function onCtl(d) {
     eventGen(d.gen);
     (d.ch || []).forEach(function (c) {
-      var id = String(c.id || 0), idx = c.t === "mod" ? String(c.idx || 0) : "";
+      // Inserts are named by instance ID when the server sends one (it
+      // always does for modules); position only as a fallback.
+      var id = String(c.id || 0), idx = c.t === "mod" ? String(c.mid || c.idx || 0) : "";
       var key = ctlKey(c.t, id, idx, c.p);
       if (d.src === tabId && sentRecently(key)) return; // our own echo
       if (pending[key]) return; // being moved here right now (debounce in flight)
@@ -2023,7 +2032,7 @@
     }
     var sel = '[data-target="' + c.t + '"][data-param="' + CSS.escape(c.p) + '"]';
     if (c.t !== "master") sel += '[data-id="' + id + '"]';
-    if (c.t === "mod") sel += '[data-idx="' + idx + '"]';
+    if (c.t === "mod") sel += (c.mid ? '[data-mid="' : '[data-idx="') + idx + '"]';
     el = document.querySelector(sel);
     if (!el || el === heldEl) return;
     if (el.type === "checkbox") {

@@ -471,13 +471,21 @@ func (srv *Server) moduleRemoveHandler(ctx rweb.Context) error {
 	if err != nil {
 		return fail(ctx, err, 400)
 	}
+	// mid (the insert's stable instance ID) is what the page sends; index
+	// stays for scripts and smoke tests. A mid that no longer names an
+	// insert is a 409: the request is fine, the chain moved under it.
 	req, err := decodeBody[struct {
-		Index int `json:"index"`
+		Index int    `json:"index"`
+		Mid   uint64 `json:"mid"`
 	}](ctx)
 	if err != nil {
 		return fail(ctx, err, 400)
 	}
-	if err := ch.RemoveModule(req.Index); err != nil {
+	if req.Mid != 0 {
+		if err := ch.RemoveModuleID(req.Mid); err != nil {
+			return fail(ctx, err, 409)
+		}
+	} else if err := ch.RemoveModule(req.Index); err != nil {
 		return fail(ctx, err, 400)
 	}
 	srv.pushStale(ctx, staleLayout)
@@ -491,20 +499,28 @@ func (srv *Server) moduleParamHandler(ctx rweb.Context) error {
 	}
 	req, err := decodeBody[struct {
 		Index int     `json:"index"`
+		Mid   uint64  `json:"mid"` // stable instance ID; preferred over index (see moduleRemoveHandler)
 		ID    string  `json:"id"`
 		Value float64 `json:"value"`
 	}](ctx)
 	if err != nil {
 		return fail(ctx, err, 400)
 	}
-	mods := ch.Modules()
-	if req.Index < 0 || req.Index >= len(mods) {
-		return fail(ctx, serr.New("module index out of range"), 400)
+	var m module.AudioModule
+	if req.Mid != 0 {
+		if m, _, err = ch.ModuleByID(req.Mid); err != nil {
+			return fail(ctx, err, 409)
+		}
+	} else {
+		mods := ch.Modules()
+		if req.Index < 0 || req.Index >= len(mods) {
+			return fail(ctx, serr.New("module index out of range"), 400)
+		}
+		m = mods[req.Index]
 	}
 	// Every instance of this module type is read before and after the set,
 	// so a param the type shares between instances (cross_fader's linked
 	// position) moves the matching slider on every channel, in every tab.
-	m := mods[req.Index]
 	readings := sameTypeParams(srv.engine.Console, m.Name(), req.ID)
 	// Clamped to the module's declared range (and unknown IDs rejected):
 	// see mixer.SetModuleParam for the values that otherwise hang or

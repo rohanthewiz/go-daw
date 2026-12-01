@@ -337,13 +337,20 @@ func (cs ChannelStrip) renderModules(b *element.Builder) (x any) {
 	b.DetailsClass("sect", "data-sect", "modules", "open", "open").R(
 		b.Summary().T("Modules"),
 		b.Wrap(func() {
-			for idx, m := range ch.Modules() {
+			// data-mid is the insert's stable instance ID (N-043): app.js
+			// addresses removes, param changes and pushed updates by it, so
+			// a page rendered before another tab edited the chain can't hit
+			// the module that moved into this slot. data-idx stays as the
+			// position: the server still accepts index from scripts.
+			mods, mids := ch.ModulesWithIDs()
+			for idx, m := range mods {
 				idxStr := strconv.Itoa(idx)
-				b.DivClass("mod").R(
+				midStr := strconv.FormatUint(mids[idx], 10)
+				b.DivClass("mod", "data-mid", midStr).R(
 					b.DivClass("mod-head").R(
 						b.Span().T(esc(m.Name())),
 						b.ButtonClass("mod-remove", "data-role", "mod-remove",
-							"data-id", id, "data-idx", idxStr).T("×"),
+							"data-id", id, "data-idx", idxStr, "data-mid", midStr).T("×"),
 					),
 					b.Wrap(func() {
 						for _, spec := range m.Params() {
@@ -351,7 +358,7 @@ func (cs ChannelStrip) renderModules(b *element.Builder) (x any) {
 							if spec.Scale == module.ScaleLog {
 								scale = "log"
 							}
-							modSlider(b, ch.ID, idx, spec, m.GetParam(spec.ID), scale)
+							modSlider(b, ch.ID, idx, mids[idx], spec, m.GetParam(spec.ID), scale)
 						}
 					}),
 				)
@@ -382,12 +389,13 @@ func fmtClock(sec float64) string {
 }
 
 // modSlider is like slider but addresses a module instance parameter.
-func modSlider(b *element.Builder, chID, modIdx int, spec module.ParamSpec, value float64, scale string) (x any) {
+func modSlider(b *element.Builder, chID, modIdx int, mid uint64, spec module.ParamSpec, value float64, scale string) (x any) {
 	attrs := []string{
 		"type", "range",
 		"data-target", "mod",
 		"data-id", strconv.Itoa(chID),
 		"data-idx", strconv.Itoa(modIdx),
+		"data-mid", strconv.FormatUint(mid, 10),
 		"data-param", esc(spec.ID),
 	}
 	if scale == "log" {

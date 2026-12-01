@@ -108,7 +108,10 @@ defect.
   note-off, CC64 pedal, and `midiPanic()` on unplug mid-chord. Never run on
   hardware. Since raised: the `Vel:` curves (N-002) also shape MIDI velocity.
   Check that soft (v^0.6) and hard (v^1.7) feel right on a real keybed; both
-  exponents are judgment calls, never tuned on a controller.
+  exponents are judgment calls, never tuned on a controller. Since N-019:
+  the keyboard's program buttons should change the piano channel's
+  instrument, kit (drums mode) or synth preset; checked only with a faked
+  MIDIAccess.
 
 - **N-014** · raised `2026-0729-1927-piano-tutorial` · value low
   Live tutorial play-through in a browser (Start and Listen). Since raised, the
@@ -192,7 +195,7 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
-- **N-019** · raised `2026-0731-0842-drum-kit-selector` · closed 2026-12-01, 2026-1201-BATCH7
+- **N-019** · raised `2026-0731-0842-drum-kit-selector` · closed 2026-12-01, 2026-1201-1206-n015-n020-n018-n019-soundfont-fx-presets-drum-labels-midi-pc
   `onMIDIMessage` handles program change (0xC0, omni): `programChange` picks
   the select that owns program on the piano's channel (sfont kit in drums
   mode, sfont instrument otherwise, synth preset), sets it and fires its
@@ -201,7 +204,7 @@ Closures before this file existed live in the session docs' bodies.
   PC 40 sets the SoundFont instrument, PC 25 the kit in drums mode, PC 5 the
   synth preset (server state confirms each); kit 3 and preset 40 ignored;
   notes still play. A real keyboard check stays with N-009.
-- **N-018** · raised `2026-0731-0842-drum-kit-selector` · closed 2026-12-01, 2026-1201-BATCH7
+- **N-018** · raised `2026-0731-0842-drum-kit-selector` · closed 2026-12-01, 2026-1201-1206-n015-n020-n018-n019-soundfont-fx-presets-drum-labels-midi-pc
   In drums mode (the piano's channel a SoundFont with Drums on) each key
   shows its percussion role (`.drum-label`) from the GM/GS map
   (`gmDrumNotes`, 27-87), rendered as JSON on `#piano-keys` and re-applied
@@ -210,7 +213,7 @@ Closures before this file existed live in the session docs' bodies.
   (instrument groups, sample names like "Sine-750Hz"). `TestDrumNotes`;
   headless: no labels until Drums is on for the piano's channel, then 25;
   at C2 key 0 is Kick and key 6 HH Closed; screenshot checked.
-- **N-020** · raised `2026-0731-1243-bank-drum-kit-names` · closed 2026-12-01, 2026-1201-BATCH7
+- **N-020** · raised `2026-0731-1243-bank-drum-kit-names` · closed 2026-12-01, 2026-1201-1206-n015-n020-n018-n019-soundfont-fx-presets-drum-labels-midi-pc
   `source.BankPresets(path, bank)` generalizes the kit lister (`BankDrumKits`
   and new `BankMelodicPresets` wrap it); the sfont instrument select is built
   by `programOptions` from the bank's bank-0 presets under the bank's own
@@ -218,7 +221,7 @@ Closures before this file existed live in the session docs' bodies.
   keeps a missing current program as a placeholder. Tests: `TestProgramOptions`,
   `TestWithCurrent`; headless: channel 4 (GeneralUser) lists "0 · Grand
   Piano" … "127 · Gun Shot", channel 1 keeps the GM names.
-- **N-015** · raised `2026-0731-0731-soundfont-source` · closed 2026-12-01, 2026-1201-BATCH7
+- **N-015** · raised `2026-0731-0731-soundfont-source` · closed 2026-12-01, 2026-1201-1206-n015-n020-n018-n019-soundfont-fx-presets-drum-labels-midi-pc
   An **FX** toggle (`sfont.fx`, and `midi.fx` on the song player, which
   has the same doubling) flips meltysynth's `EnableReverbAndChorus` live
   through each source's ring; the synth is always built with the effect

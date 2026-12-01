@@ -142,10 +142,12 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   wavetables for the harmonic presets would cut it several-fold. Only worth
   it if voice count grows or slower CPUs show it.
 
-- **N-048** · raised `2026-1118-0719-reliability-pass` · value low
-  `bankCache` (`audio/source/soundfont.go`) keeps every distinct bank path
-  ever loaded, 30-200 MB each, for the life of the process. Evict banks no
-  channel references.
+- **N-052** · raised `2026-1201-1117-n032-n024-n040-ui-harness-countin-rweb` · value low
+  Source-row sliders overflow the strip: in the `.src-osc` and `.src-synth`
+  rows, `osc.freq`, `osc.level` and `synth.level` end 7 px past the strip's
+  right edge (measured at 1440 px wide with `ui_shot`). Pre-existing; first
+  seen in the harness's first shot. (Restored: dropped by mistake from Open
+  in `ec9f415` while closing N-051.)
 
 ## Validate
 
@@ -248,6 +250,13 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-048** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH4
+  `bankCache` holds `weak.Pointer`s: each source's meltysynth Synthesizer
+  is the strong reference, so a bank stays shared while any channel plays it
+  and is freed by the GC once none does (`runtime.AddCleanup` drops the
+  entry). No refcounting in the swap paths; page renders only ask about
+  banks in use. `TestBankCacheReleasesUnusedBanks` (fails if the cache pins
+  banks). Code in `28610ce`.
 - **N-047** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH4
   `SourceState.LevelSet` (flag, not a pointer, so callers passing only
   `LevelDB` and old scenes keep their meaning); `captureSource` sets it and

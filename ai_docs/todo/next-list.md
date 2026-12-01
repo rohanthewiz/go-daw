@@ -30,7 +30,7 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (Closed, Non-goals, or a move between the three).
 - Open, Validate and Roadmap each stay in ID order.
 
-**Next ID:** N-055
+**Next ID:** N-056
 
 ## Open
 
@@ -116,6 +116,17 @@ defect.
   note changes, sounding notes don't), survives a reload, and recalls with a
   scene.
 
+- **N-055** · raised `2026-1201-1223-n026-n017-crossfader-panel-midi-seek` · value medium
+  Hands-on pass over the 2026-12-01 `/work-next-list` run, which was
+  checked by tests and headless Chrome only (no audio device, no ears):
+  SOLO on real speakers (switch is click-free, the take still has the full
+  mix); the SoundFont/MIDI **FX** key by ear; the MIDI seek bar on a real
+  song (instruments and volumes right after a seek, Loop toggled mid-song);
+  clip LEDs and the top-bar meter with real overs; two real devices (e.g. a
+  tablet) staying in step, including the crossfader panel; a VoiceOver pass
+  over the new accessible names; and, on an Intel Mac, CPU at idle with the
+  reverb on (the denormal flush, N-045).
+
 ## Roadmap
 
 Wanted but deferred. Seeded from the items session docs filed under
@@ -176,7 +187,7 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
-- **N-017** · raised `2026-0731-0835-midi-playback` · closed 2026-12-01, 2026-1201-BATCH9
+- **N-017** · raised `2026-0731-0835-midi-playback` · closed 2026-12-01, 2026-1201-1223-n026-n017-crossfader-panel-midi-seek
   The player now parses .mid itself (`audio/source/smf.go`: format 0/1,
   running status, tempo map, exact integer tick→frame timing) and sequences
   it (no more `MidiFileSequencer`): `Seek` (ring event with the target
@@ -192,7 +203,7 @@ Closures before this file existed live in the session docs' bodies.
   Read (seek included); -race clean. Headless: seek bar renders, previews,
   posts `seek`; the harness has no audio callback, so the move itself is
   covered by the Go tests.
-- **N-026** · raised `2026-0731-1747-bass-xpander-cross-fader-plugins` · closed 2026-12-01, 2026-1201-BATCH9
+- **N-026** · raised `2026-0731-1747-bass-xpander-cross-fader-plugins` · closed 2026-12-01, 2026-1201-1223-n026-n017-crossfader-panel-midi-seek
   `CrossfaderPanel` (between console and piano, only while a cross_fader
   exists): a wide DJ-style fader for the shared position, with A/B ends
   listing the channels on each side by their Side param. It carries the

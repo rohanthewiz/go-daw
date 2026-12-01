@@ -186,7 +186,7 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
-- **N-033** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-BATCH8
+- **N-033** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-1212-n022-n033-lesson-stats-solo-bus
   AFL solo, as a "solo bus" on a desk: `Channel.Solo` sends a channel's
   post-fader output to `mixer.SoloBus` (own safety limiter); while any solo
   is on, the engine's monitor output (after the recorder tap, where the
@@ -197,7 +197,7 @@ Closures before this file existed live in the session docs' bodies.
   `TestSoloCrossfadeHasNoStep` (engine, no device), `TestSceneSolo`;
   headless: keys, indicator, clear-all, push, reload and scene recall.
   Hearing it on real speakers falls under N-049/N-050-style checks.
-- **N-022** · raised `2026-0731-1316-tap-tempo-tutorial-progress` · closed 2026-12-01, 2026-1201-BATCH8
+- **N-022** · raised `2026-0731-1316-tap-tempo-tutorial-progress` · closed 2026-12-01, 2026-1201-1212-n022-n033-lesson-stats-solo-bus
   New `#tut-stats` line beside the step counter shows the lesson's record
   (best, last, passes) idle and while playing; the counter turns amber
   (`data-pace=over`) once the run has more misses than the best; a finished

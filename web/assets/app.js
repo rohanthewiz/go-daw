@@ -990,7 +990,40 @@
           // CC64 sustain: hardware sends a continuous 0..127; ≥64 is the
           // MIDI-standard "down" threshold. pedalSet dedupes the stream.
           pedalSet(vel >= 64);
+        } else if (status === 0xc0) {
+          // Program change (two-byte message: data[1] is the program).
+          programChange(note);
         }
+      }
+
+      // programChange routes a keyboard's program buttons (N-019) to the
+      // select that owns "program" on the piano's channel: the kit select
+      // for a SoundFont in drums mode, the instrument select for a
+      // SoundFont otherwise, the preset select for the additive synth. It
+      // sets the select and fires its change event, so the existing
+      // handler posts it, marks it sent, and other tabs get the push: one
+      // path for a click and a button press.
+      //
+      // Only programs the select offers are taken: a kit the bank lacks, or
+      // a program past the synth's eight presets, is ignored rather than
+      // sent as a number the server or the list can't show.
+      function programChange(prog) {
+        var ch = pianoCh();
+        var src = document.querySelector('select[data-role="source-select"][data-id="' + ch + '"]');
+        var role = null;
+        if (src && src.value === "sfont") {
+          var drums = document.querySelector('input[data-target="src"][data-id="' + ch + '"][data-param="sfont.drums"]');
+          role = drums && drums.checked ? "sfont-kit" : "sfont-program";
+        } else if (src && src.value === "synth") {
+          role = "synth-preset";
+        }
+        if (!role) return;
+        var sel = document.querySelector('select[data-role="' + role + '"][data-id="' + ch + '"]');
+        var v = String(prog);
+        if (!sel || sel.value === v) return;
+        if (!Array.prototype.some.call(sel.options, function (o) { return o.value === v; })) return;
+        sel.value = v;
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
       }
 
       function bindInput(access, id) {

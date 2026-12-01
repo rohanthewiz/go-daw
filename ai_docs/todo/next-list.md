@@ -40,11 +40,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   `meltysynth.MidiFileSequencer` keeps private, i.e. vendoring a small
   sequencer. "Only worth it for scrubbing."
 
-- **N-019** · raised `2026-0731-0842-drum-kit-selector` · value low
-  MIDI program-change passthrough from Web MIDI input to the program/kit
-  selects. `onMIDIMessage` (`web/assets/app.js`) handles only note-on/off and
-  CC64 today.
-
 - **N-021** · raised `2026-0731-1301-metronome-count-in` · value low
   If sample-accurate click spacing ever matters, move the beat clock into the
   engine (samples-per-beat counter in the callback); the browser only
@@ -197,6 +192,15 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-019** · raised `2026-0731-0842-drum-kit-selector` · closed 2026-12-01, 2026-1201-BATCH7
+  `onMIDIMessage` handles program change (0xC0, omni): `programChange` picks
+  the select that owns program on the piano's channel (sfont kit in drums
+  mode, sfont instrument otherwise, synth preset), sets it and fires its
+  change event, so the existing post/push path runs; programs the select
+  doesn't offer are ignored. Headless with a fake MIDIAccess (`--preload`):
+  PC 40 sets the SoundFont instrument, PC 25 the kit in drums mode, PC 5 the
+  synth preset (server state confirms each); kit 3 and preset 40 ignored;
+  notes still play. A real keyboard check stays with N-009.
 - **N-018** · raised `2026-0731-0842-drum-kit-selector` · closed 2026-12-01, 2026-1201-BATCH7
   In drums mode (the piano's channel a SoundFont with Drums on) each key
   shows its percussion role (`.drum-label`) from the GM/GS map

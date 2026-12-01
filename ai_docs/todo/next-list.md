@@ -142,12 +142,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   wavetables for the harmonic presets would cut it several-fold. Only worth
   it if voice count grows or slower CPUs show it.
 
-- **N-047** · raised `2026-1118-0719-reliability-pass` · value low
-  "Zero means unset" (`omitempty`) makes a source level of exactly 0 dBFS
-  recall as the type's default (-18/-12/-6 dB). Server-side clamping caps
-  levels at 0 dB, so a clamped +dB value lands on exactly this case. Use a
-  pointer or explicit "set" flag in `SourceState`.
-
 - **N-048** · raised `2026-1118-0719-reliability-pass` · value low
   `bankCache` (`audio/source/soundfont.go`) keeps every distinct bank path
   ever loaded, 30-200 MB each, for the life of the process. Evict banks no
@@ -254,6 +248,12 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-047** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH4
+  `SourceState.LevelSet` (flag, not a pointer, so callers passing only
+  `LevelDB` and old scenes keep their meaning); `captureSource` sets it and
+  `SetChannelSource` uses the type default only when no level was given.
+  `TestSceneRoundTripZeroDBLevel` (JSON round trip at 0 dBFS for osc and
+  synth, plus default/clamp/explicit cases) fails without the flag.
 - **N-051** · raised `2026-1201-1106-synth-presets` · closed 2026-12-01, 2026-1201-1134-n053-n043-n051-n016-module-ids-readme
   README "Sources per channel" now lists all six Src choices (live, WAV,
   oscillator, additive synth, SoundFont with drum kits, MIDI song player);

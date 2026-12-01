@@ -1,6 +1,7 @@
 package mixer
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"testing"
@@ -561,6 +562,68 @@ func TestConcurrentAddModuleIDsUnique(t *testing.T) {
 	for _, id := range ids {
 		if !returned[id] {
 			t.Fatalf("chain id %d was never returned by AddModule", id)
+		}
+	}
+}
+
+// TestSceneRoundTripZeroDBLevel (N-047): a source level of exactly 0 dBFS
+// (the slider's top, and where clamping lands any +dB value) must recall
+// as 0, not as the type's default. omitempty drops a 0 LevelDB from the
+// JSON, so this goes through a real encode/decode. Scenes saved before
+// LevelSet existed, and callers that only pass LevelDB, keep their meaning.
+func TestSceneRoundTripZeroDBLevel(t *testing.T) {
+	src := NewConsole(2, 0, testRate, testBlock)
+	if err := src.SetChannelSource(src.Channels[0], SourceState{Type: "osc", FreqHz: 440, LevelDB: -30}); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.SetChannelSource(src.Channels[1], SourceState{Type: "synth"}); err != nil {
+		t.Fatal(err)
+	}
+	src.Channels[0].Source().(*source.Oscillator).LevelDB.Set(0)
+	src.Channels[1].Source().(*source.PolySynth).LevelDB.Set(0)
+
+	blob, err := json.Marshal(src.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scene SceneState
+	if err := json.Unmarshal(blob, &scene); err != nil {
+		t.Fatal(err)
+	}
+	dst := NewConsole(2, 0, testRate, testBlock)
+	if err := dst.ApplyScene(scene); err != nil {
+		t.Fatal(err)
+	}
+	if got := dst.Channels[0].Source().(*source.Oscillator).LevelDB.Get(); got != 0 {
+		t.Errorf("osc level recalled as %v, want 0", got)
+	}
+	if got := dst.Channels[1].Source().(*source.PolySynth).LevelDB.Get(); got != 0 {
+		t.Errorf("synth level recalled as %v, want 0", got)
+	}
+
+	// No level at all (an old scene, or a source swap from the UI): defaults.
+	for _, c := range []struct {
+		ss   SourceState
+		want float64
+	}{
+		{SourceState{Type: "osc"}, -18},
+		{SourceState{Type: "synth"}, -12},
+		{SourceState{Type: "osc", LevelDB: -24}, -24},   // LevelDB alone still counts
+		{SourceState{Type: "synth", LevelDB: 6}, 0},     // clamped to the slider top
+		{SourceState{Type: "synth", LevelSet: true}, 0}, // explicit 0 dBFS
+	} {
+		if err := dst.SetChannelSource(dst.Channels[0], c.ss); err != nil {
+			t.Fatal(err)
+		}
+		var got float64
+		switch s := dst.Channels[0].Source().(type) {
+		case *source.Oscillator:
+			got = s.LevelDB.Get()
+		case *source.PolySynth:
+			got = s.LevelDB.Get()
+		}
+		if got != c.want {
+			t.Errorf("%+v: level %v, want %v", c.ss, got, c.want)
 		}
 	}
 }

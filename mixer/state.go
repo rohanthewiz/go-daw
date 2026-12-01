@@ -79,12 +79,12 @@ type ChannelState struct {
 	Mute   bool    `json:"mute"`
 	Group  int     `json:"group"` // 0 = direct to master
 
-	Gate   GateState     `json:"gate"`
-	HPF    FilterState   `json:"hpf"`
-	LPF    FilterState   `json:"lpf"`
+	Gate   GateState      `json:"gate"`
+	HPF    FilterState    `json:"hpf"`
+	LPF    FilterState    `json:"lpf"`
 	EQ     [3]EQBandState `json:"eq"`
-	Comp   CompState     `json:"comp"`
-	Reverb ReverbState   `json:"reverb"`
+	Comp   CompState      `json:"comp"`
+	Reverb ReverbState    `json:"reverb"`
 
 	Source  SourceState   `json:"source"`
 	Modules []ModuleState `json:"modules"`
@@ -146,7 +146,21 @@ type SourceState struct {
 	// program number means nothing to the additive synth. 0 (piano) doubles
 	// as "unset", so scenes saved before presets existed recall unchanged.
 	Preset int `json:"preset,omitempty"`
+
+	// LevelSet marks LevelDB as given, so a level of exactly 0 dBFS (the
+	// slider's top, and where server-side clamping lands any +dB value)
+	// recalls as 0 instead of the type's default (-18/-12/-6). omitempty
+	// drops a 0 LevelDB from the JSON, and absent decodes as 0, so without
+	// the flag "0 dB" and "not given" were the same thing. A flag rather
+	// than *float64 so callers that only fill LevelDB (main's startup
+	// sources, the smoke scripts) and scenes saved before it keep working:
+	// a nonzero LevelDB still counts as given. captureSource sets it.
+	LevelSet bool `json:"levelSet,omitempty"`
 }
+
+// levelGiven reports whether ss carries a level rather than leaving it to
+// the source type's default (see LevelSet).
+func (ss SourceState) levelGiven() bool { return ss.LevelSet || ss.LevelDB != 0 }
 
 type ModuleState struct {
 	Name   string             `json:"name"`
@@ -232,33 +246,37 @@ func captureSource(s source.Source) SourceState {
 			FreqHz:  src.FreqHz.Get(),
 			LevelDB: src.LevelDB.Get(),
 			Square:  src.Wave() == source.WaveSquare,
+			// Every captured level is a real one, 0 dBFS included.
+			LevelSet: true,
 		}
 	case *source.WavSource:
 		return SourceState{Type: "wav", Path: strings.TrimPrefix(src.Name(), "wav:")}
 	case *source.PolySynth:
 		// Note state is performance, not mix — only the level and the timbre
 		// preset are scene-worthy.
-		return SourceState{Type: "synth", LevelDB: src.LevelDB.Get(), Preset: src.Preset()}
+		return SourceState{Type: "synth", LevelDB: src.LevelDB.Get(), LevelSet: true, Preset: src.Preset()}
 	case *source.SFSynth:
 		// Same reasoning as synth, plus the bank path and instrument so a
 		// recalled scene comes back with the exact same sound.
 		return SourceState{
-			Type:    "sfont",
-			Path:    src.Path(),
-			Program: src.Program(),
-			Drums:   src.Drums(),
-			DrumKit: src.DrumKit(),
-			LevelDB: src.LevelDB.Get(),
+			Type:     "sfont",
+			Path:     src.Path(),
+			Program:  src.Program(),
+			Drums:    src.Drums(),
+			DrumKit:  src.DrumKit(),
+			LevelDB:  src.LevelDB.Get(),
+			LevelSet: true,
 		}
 	case *source.MidiPlayer:
 		// Transport position is performance state (like held notes), so only
 		// the file/bank pairing and the loop preference are scene-worthy.
 		return SourceState{
-			Type:    "midi",
-			Path:    src.MidiPath(),
-			Bank:    src.BankPath(),
-			Loop:    src.Loop(),
-			LevelDB: src.LevelDB.Get(),
+			Type:     "midi",
+			Path:     src.MidiPath(),
+			Bank:     src.BankPath(),
+			Loop:     src.Loop(),
+			LevelDB:  src.LevelDB.Get(),
+			LevelSet: true,
 		}
 	case *source.LiveSource:
 		return SourceState{Type: "live"}
@@ -422,9 +440,12 @@ func ClampOscFreq(hz float64) float64 { return clampF(hz, OscFreqMinHz, OscFreqM
 // SetChannelSource builds and installs a source from a SourceState — shared
 // by scene recall and the live "change source" API.
 func (c *Console) SetChannelSource(ch *Channel, ss SourceState) error {
-	// Zero means "unset" for both fields (JSON omitempty) and each case
-	// below substitutes its own default, so only clamp values that are set.
-	if ss.LevelDB != 0 {
+	// An unset level or frequency gets each case's own default below, so
+	// only clamp values that are set. A level is set when LevelSet says so
+	// (0 dBFS is then a real 0) or when it is nonzero; zero still means
+	// "unset" for FreqHz, which has no meaningful 0.
+	hasLevel := ss.levelGiven()
+	if hasLevel {
 		ss.LevelDB = ClampSourceLevel(ss.LevelDB)
 	}
 	if ss.FreqHz != 0 {
@@ -436,7 +457,7 @@ func (c *Console) SetChannelSource(ch *Channel, ss SourceState) error {
 		if freq == 0 {
 			freq = 220
 		}
-		if level == 0 {
+		if !hasLevel {
 			level = -18
 		}
 		osc := source.NewOscillator(c.SampleRate, freq, level)
@@ -446,9 +467,9 @@ func (c *Console) SetChannelSource(ch *Channel, ss SourceState) error {
 		ch.SetSource(osc)
 	case "synth":
 		level := ss.LevelDB
-		if level == 0 {
-			// Zero doubles as "unset" (JSON omitempty); -12 dBFS leaves
-			// headroom for chords — 16 voices at full level would clip hard.
+		if !hasLevel {
+			// -12 dBFS leaves headroom for chords: 16 voices at full level
+			// would clip hard.
 			level = -12
 		}
 		ps := source.NewPolySynth(c.SampleRate, level)
@@ -471,10 +492,10 @@ func (c *Console) SetChannelSource(ch *Channel, ss SourceState) error {
 			return serr.New("soundfont source requires a bank path", "channel", itoa(ch.ID))
 		}
 		level := ss.LevelDB
-		if level == 0 {
-			// Zero doubles as "unset" (JSON omitempty). SF2 banks are already
-			// conservatively mixed and meltysynth's master volume sits at 0.5,
-			// so only a light trim is needed for chord headroom.
+		if !hasLevel {
+			// SF2 banks are already conservatively mixed and meltysynth's
+			// master volume sits at 0.5, so only a light trim is needed for
+			// chord headroom.
 			level = -6
 		}
 		sf, err := source.NewSFSynth(ss.Path, c.SampleRate, level, ss.Program)
@@ -497,9 +518,9 @@ func (c *Console) SetChannelSource(ch *Channel, ss SourceState) error {
 			return serr.New("midi source requires a song path and a bank", "channel", itoa(ch.ID))
 		}
 		level := ss.LevelDB
-		if level == 0 {
-			// Zero doubles as "unset" (JSON omitempty); same -6 dBFS trim
-			// rationale as sfont — banks are conservatively mixed already.
+		if !hasLevel {
+			// Same -6 dBFS trim rationale as sfont: banks are conservatively
+			// mixed already.
 			level = -6
 		}
 		mp, err := source.NewMidiPlayer(ss.Bank, ss.Path, c.SampleRate, level)

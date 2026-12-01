@@ -19,7 +19,8 @@ import (
 //
 // The ring is the load-bearing piece: it decouples the realtime thread
 // (which can never wait on disk) from file I/O (which occasionally stalls
-// for tens of milliseconds). ~1.3s of ring slack absorbs those stalls.
+// for tens of milliseconds). ~2.7 s of ring slack (ringSlackSeconds)
+// absorbs those stalls.
 type Recorder struct {
 	ring    *f32Ring
 	done    chan struct{} // closed when the drain goroutine has fully flushed
@@ -48,8 +49,14 @@ const checkpointEvery = 50
 // Start creates recordings/bounce-<timestamp>.wav and launches the drain
 // goroutine. The returned Recorder is ready to receive Push immediately.
 func Start(dir string, sampleRate int) (*Recorder, error) {
-	return start(dir, sampleRate, 1<<18)
+	return start(dir, sampleRate, int(float64(sampleRate)*2*ringSlackSeconds))
 }
+
+// ringSlackSeconds is how much disk stall the ring rides out, in time
+// rather than samples (N-045). It was a fixed 1<<18 samples: 2.7 s of
+// stereo at 48 kHz but only 0.7 s at 192 kHz. newF32Ring rounds up to a
+// power of two, so at 44.1 and 48 kHz this is still exactly 1<<18.
+const ringSlackSeconds = 2.5
 
 // start is Start with the ring size as a parameter, so tests can force
 // overruns with a small one.

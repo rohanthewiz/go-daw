@@ -63,8 +63,9 @@ type gapMark struct{ pos, n uint64 }
 // stall long enough to have dropped far more than the ring holds anyway.
 const gapMarkers = 64
 
-// newF32Ring rounds capacity up to a power of two. 1<<18 samples ≈ 1.3s of
-// stereo 48k — enough slack to ride out any plausible disk stall.
+// newF32Ring rounds capacity up to a power of two. Start sizes it by time
+// (ringSlackSeconds): 1<<18 samples, ~2.7 s of stereo at 48 kHz, enough
+// slack to ride out any plausible disk stall.
 func newF32Ring(minCapacity int) *f32Ring {
 	capacity := 1
 	for capacity < minCapacity {

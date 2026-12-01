@@ -170,7 +170,10 @@ func (b *Biquad) ProcessBlock(l, r []float32) {
 		z2 = c.B2*xf - c.A2*y
 		l[i] = float32(y)
 	}
-	b.z1L, b.z2L = z1, z2
+	// Flushed once per block, not per sample: in float64 even a fast pole
+	// (r = 0.5) takes ~1000 samples to fall from denormalFloor to the
+	// subnormal range, so a block can't get there between flushes.
+	b.z1L, b.z2L = FlushDenormal(z1), FlushDenormal(z2)
 
 	z1, z2 = b.z1R, b.z2R
 	for i, x := range r {
@@ -180,5 +183,5 @@ func (b *Biquad) ProcessBlock(l, r []float32) {
 		z2 = c.B2*xf - c.A2*y
 		r[i] = float32(y)
 	}
-	b.z1R, b.z2R = z1, z2
+	b.z1R, b.z2R = FlushDenormal(z1), FlushDenormal(z2)
 }

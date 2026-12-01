@@ -317,3 +317,22 @@ func TestRecorderKeepsTimelineThroughDrops(t *testing.T) {
 		t.Fatalf("block 20 (first of the second burst) is silent; the drain didn't catch up in the pause")
 	}
 }
+
+// TestRingSizedByTime (N-045): the ring holds the same stall time at any
+// rate. It was a fixed 1<<18 samples, only 0.7 s at 192 kHz.
+func TestRingSizedByTime(t *testing.T) {
+	for _, rate := range []int{44100, 48000, 96000, 192000} {
+		rec, err := Start(t.TempDir(), rate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secs := float64(len(rec.ring.buf)) / float64(rate*2)
+		rec.Stop()
+		if secs < ringSlackSeconds {
+			t.Errorf("%d Hz: ring holds %.2f s, want ≥ %.1f", rate, secs, ringSlackSeconds)
+		}
+		if rate <= 48000 && len(rec.ring.buf) != 1<<18 {
+			t.Errorf("%d Hz: ring = %d samples, want 1<<18 as before", rate, len(rec.ring.buf))
+		}
+	}
+}

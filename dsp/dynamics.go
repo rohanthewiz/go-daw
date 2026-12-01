@@ -151,7 +151,9 @@ func (c *Compressor) ProcessBlock(l, r []float32) {
 		if df > c.env {
 			c.env = df + c.aCoef*(c.env-df)
 		} else {
-			c.env = df + c.rCoef*(c.env-df)
+			// Release in silence is a pure geometric decay: flush it before
+			// it goes subnormal (FlushDenormal).
+			c.env = FlushDenormal(df + c.rCoef*(c.env-df))
 		}
 
 		if c.env+1e-9 < kneeStartLin {

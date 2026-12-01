@@ -58,8 +58,11 @@ func (d *Delay) Process(l, r []float32) {
 		}
 		dl, dr := d.bufL[readIdx], d.bufR[readIdx]
 
-		d.bufL[d.w] = l[i] + dl*fb
-		d.bufR[d.w] = r[i] + dr*fb
+		// Flushed: with feedback the line decays geometrically forever in
+		// silence and would reach float32 subnormals (slow on Intel); see
+		// dsp.FlushDenormal.
+		d.bufL[d.w] = dsp.FlushDenormal32(l[i] + dl*fb)
+		d.bufR[d.w] = dsp.FlushDenormal32(r[i] + dr*fb)
 
 		l[i] = l[i]*(1-mix) + dl*mix
 		r[i] = r[i]*(1-mix) + dr*mix

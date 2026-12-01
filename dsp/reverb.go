@@ -63,10 +63,13 @@ type combFilter struct {
 	lp  float64
 }
 
+// Both stored values (lp and the written sample) are flushed below ~-300 dB
+// so the tail ends at exactly zero instead of decaying into subnormals; see
+// FlushDenormal.
 func (c *combFilter) process(x, feedback, damp float64) float64 {
 	y := float64(c.buf[c.idx])
-	c.lp = y*(1-damp) + c.lp*damp
-	c.buf[c.idx] = float32(x + c.lp*feedback)
+	c.lp = FlushDenormal(y*(1-damp) + c.lp*damp)
+	c.buf[c.idx] = float32(FlushDenormal(x + c.lp*feedback))
 	c.idx++
 	if c.idx >= len(c.buf) {
 		c.idx = 0
@@ -85,7 +88,7 @@ func (a *allpassFilter) process(x float64) float64 {
 	const g = 0.5
 	buffered := float64(a.buf[a.idx])
 	y := buffered - x
-	a.buf[a.idx] = float32(x + buffered*g)
+	a.buf[a.idx] = float32(FlushDenormal(x + buffered*g)) // see combFilter.process
 	a.idx++
 	if a.idx >= len(a.buf) {
 		a.idx = 0

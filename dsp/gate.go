@@ -1,6 +1,9 @@
 package dsp
 
-import "sync/atomic"
+import (
+	"math"
+	"sync/atomic"
+)
 
 // Gate states. The gate is a small state machine rather than a bare
 // threshold comparison because real signals hover around thresholds;
@@ -40,8 +43,19 @@ type Gate struct {
 	holdN int     // samples remaining in hold state
 	env   float64 // fast peak envelope for detection
 
+	// Detector coefficients, per sample at this gate's rate (see NewGate).
+	envAtk, envRel float64
+
 	sampleRate float64
 }
+
+// Detector smoothing, as per-sample coefficients at 48 kHz: ~0.2 ms attack
+// and ~30 ms release time constants (tau = -1/(fs·ln c)). The detector must
+// be faster than the gate's own attack or transients get clipped off.
+const (
+	envAtk48k = 0.9
+	envRel48k = 0.9993
+)
 
 // NewGate returns a gate with sensible speech/instrument defaults, disabled.
 func NewGate(sampleRate float64) *Gate {
@@ -53,6 +67,14 @@ func NewGate(sampleRate float64) *Gate {
 		ReleaseMs:    NewParam(120),
 		sampleRate:   sampleRate,
 	}
+	// The coefficients were tuned as per-sample constants at 48 kHz, which
+	// at 96 kHz would halve both time constants (and at 192 kHz quarter
+	// them: a 7 ms release that chatters on low notes). c^(48000/fs) keeps
+	// the time constant: n samples at fs span the same time as n·48000/fs
+	// at 48 kHz. At 48 kHz the exponent is exactly 1, so behavior there is
+	// bit-identical to the old constants (N-045).
+	g.envAtk = math.Pow(envAtk48k, 48000/sampleRate)
+	g.envRel = math.Pow(envRel48k, 48000/sampleRate)
 	return g
 }
 
@@ -83,10 +105,8 @@ func (g *Gate) ProcessBlock(l, r []float32) {
 	releaseStep := msToStep(g.ReleaseMs.Get(), g.sampleRate)
 	holdSamples := int(g.HoldMs.Get() * 0.001 * g.sampleRate)
 
-	// Fixed fast envelope: ~0.5ms attack / ~30ms release. The detector must
-	// be faster than the gate's own attack or transients get clipped off.
-	const envAtk = 0.9
-	const envRel = 0.9993
+	// Fast detector envelope, rate-scaled in NewGate (~0.2 ms / ~30 ms).
+	envAtk, envRel := g.envAtk, g.envRel
 
 	for i := range l {
 		// Stereo-linked detection: gate both sides identically or the
@@ -99,7 +119,7 @@ func (g *Gate) ProcessBlock(l, r []float32) {
 		if df > g.env {
 			g.env = df + envAtk*(g.env-df)
 		} else {
-			g.env = df + envRel*(g.env-df)
+			g.env = FlushDenormal(df + envRel*(g.env-df)) // silence decays geometrically
 		}
 
 		switch g.state {

@@ -119,13 +119,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (`aria-pressed`), and Space is captured for the pedal even on a focused
   button.
 
-- **N-045** · raised `2026-1118-0719-reliability-pass` · value low
-  Sample-rate and CPU assumptions in DSP: gate detector coefficients
-  (`0.9`/`0.9993`, `dsp/gate.go`) are tuned for 48 kHz, and the recorder
-  ring is sized in samples (only ~0.7 s at 192 kHz). Reverb combs settle
-  into float32 denormals in silence, measured free on Apple M3 but slow on
-  Intel Macs; flush tiny values in comb/allpass/biquad state.
-
 - **N-046** · raised `2026-1118-0719-reliability-pass` · value low
   `PolySynth` spends one `math.Sin` per partial per voice per sample. Since
   the N-003 presets that is up to eight (pad, pluck): ~214 µs per 256-frame
@@ -244,6 +237,16 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-045** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-BATCH5
+  Gate detector coefficients are c^(48000/fs) of the tuned 48 kHz values
+  (same time constants at any rate, bit-identical at 48 kHz); the recorder
+  ring is sized by time (`ringSlackSeconds` 2.5, still 1<<18 at 44.1/48
+  kHz). New `dsp.FlushDenormal`(`32`) snaps state under ~-300 dB to 0 in
+  comb lp/buffer, allpass buffer, biquad z (per block), gate and compressor
+  release envelopes, and the builtin delay line. Plugin internals (flanger,
+  bass_xpander) untouched; plugins rebuilt. Tests: `TestGateDetectorFollowsSampleRate`,
+  `TestRecursiveStateFlushesToZero` (fails without the comb flush: ~2e-31
+  left after 10 s), `TestRingSizedByTime`.
 - **N-041** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1141-n047-n048-n041-level-bankcache-recorder-gaps
   Dropped blocks are written as silence where they fell instead of spliced
   out: `f32Ring` records each dropped span (consecutive drops merge) and

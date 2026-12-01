@@ -337,3 +337,94 @@ func BenchmarkLimiterReference(b *testing.B) {
 		referenceCompress(c, l, r)
 	}
 }
+
+// TestGateDetectorFollowsSampleRate (N-045): the detector's release time
+// constant is ~30 ms at any rate, and at 48 kHz the coefficients are
+// exactly the tuned constants (bit-identical behavior there).
+func TestGateDetectorFollowsSampleRate(t *testing.T) {
+	g48 := NewGate(48000)
+	if g48.envAtk != envAtk48k || g48.envRel != envRel48k {
+		t.Fatalf("48 kHz coefficients %v/%v, want exactly %v/%v", g48.envAtk, g48.envRel, envAtk48k, envRel48k)
+	}
+	releaseMs := func(rate float64) float64 {
+		g := NewGate(rate)
+		g.env = 1
+		n := 0
+		for g.env > 1/math.E { // one time constant
+			g.env = g.envRel * g.env
+			n++
+		}
+		return float64(n) / rate * 1000
+	}
+	ref := releaseMs(48000)
+	for _, rate := range []float64{44100, 96000, 192000} {
+		if got := releaseMs(rate); math.Abs(got-ref) > 0.05 {
+			t.Errorf("release tau at %v Hz = %.3f ms, want %.3f ms (as at 48 kHz)", rate, got, ref)
+		}
+	}
+}
+
+// TestRecursiveStateFlushesToZero (N-045): after a loud burst and then
+// silence, every recursive state ends at exactly 0 instead of decaying into
+// subnormals (slow on Intel). Without flushing, 10 s after the burst the
+// reverb combs still hold ~1e-30 values, deep in float32's subnormal
+// neighborhood, and keep decaying for minutes.
+func TestRecursiveStateFlushesToZero(t *testing.T) {
+	const block = 256
+	l, r := make([]float32, block), make([]float32, block)
+
+	rv := NewReverb(testRate)
+	rv.Enabled.Store(true)
+	bq := NewBiquad(FilterPeaking, testRate, 1000, 12, 8, true)
+	cmp := NewCompressor(testRate)
+	cmp.Enabled.Store(true)
+	gate := NewGate(testRate)
+	gate.Enabled.Store(true)
+
+	phase := 0.0
+	for range 40 { // ~0.2 s of loud tone
+		phase = sineBlock(l, r, 440, 0.9, phase)
+		gate.ProcessBlock(l, r)
+		cmp.ProcessBlock(l, r)
+		bq.ProcessBlock(l, r)
+		rv.ProcessBlock(l, r)
+	}
+	for range int(10 * testRate / block) { // 10 s of silence
+		clear(l)
+		clear(r)
+		gate.ProcessBlock(l, r)
+		cmp.ProcessBlock(l, r)
+		bq.ProcessBlock(l, r)
+		rv.ProcessBlock(l, r)
+	}
+
+	if bq.z1L != 0 || bq.z2L != 0 || bq.z1R != 0 || bq.z2R != 0 {
+		t.Errorf("biquad state not flushed: %g %g %g %g", bq.z1L, bq.z2L, bq.z1R, bq.z2R)
+	}
+	if cmp.env != 0 {
+		t.Errorf("compressor envelope = %g, want 0", cmp.env)
+	}
+	if gate.env != 0 {
+		t.Errorf("gate envelope = %g, want 0", gate.env)
+	}
+	for side := range rv.combs {
+		for i := range rv.combs[side] {
+			c := &rv.combs[side][i]
+			if c.lp != 0 {
+				t.Errorf("comb %d/%d lp = %g, want 0", side, i, c.lp)
+			}
+			for j, v := range c.buf {
+				if v != 0 {
+					t.Fatalf("comb %d/%d buf[%d] = %g, want 0", side, i, j, v)
+				}
+			}
+		}
+		for i := range rv.aps[side] {
+			for j, v := range rv.aps[side][i].buf {
+				if v != 0 {
+					t.Fatalf("allpass %d/%d buf[%d] = %g, want 0", side, i, j, v)
+				}
+			}
+		}
+	}
+}

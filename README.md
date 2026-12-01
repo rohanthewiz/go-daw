@@ -246,3 +246,14 @@ CSS with `-print`) without booting the audio engine:
 ```bash
 go run ./arch_test_scripts/styl_check
 ```
+
+`ui_shot/shot.sh` screenshots or scripts the real console UI in headless
+Chrome without opening an audio device: it builds `ui_server` (the web UI
+over a console whose engine is never started, so no sound and no mic prompt)
+against a scratch database, then drives Chrome over the DevTools protocol.
+Needs Node ≥ 22 and Google Chrome:
+
+```bash
+arch_test_scripts/ui_shot/shot.sh /tmp/console.png --full
+arch_test_scripts/ui_shot/shot.sh --no-shot --eval 'document.querySelectorAll(".strip").length'
+```

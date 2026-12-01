@@ -30,7 +30,7 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (Closed, Non-goals, or a move between the three).
 - Open, Validate and Roadmap each stay in ID order.
 
-**Next ID:** N-052
+**Next ID:** N-053
 
 ## Open
 
@@ -195,6 +195,12 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   and the oscillator, omitting the additive synth, the SoundFont source and
   the MIDI song player (all in the strip's Src select).
 
+- **N-052** · raised `2026-1201-1114-n032-ui-harness` · value low
+  Source-row sliders overflow the strip: in the `.src-osc` and `.src-synth`
+  rows, `osc.freq`, `osc.level` and `synth.level` end 7 px past the strip's
+  right edge (measured at 1440 px wide with `ui_shot`). Pre-existing; first
+  seen in the harness's first shot.
+
 ## Validate
 
 Items whose remaining work is purely testing: run, look, hear, measure, or
@@ -218,13 +224,6 @@ defect.
   Live tutorial play-through in a browser (Start and Listen). Since raised, the
   code under it gained count-in (with toggle and metronome pace) and progress
   persistence (✓ marks, stats line), none of which was run live either.
-
-- **N-032** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · value low
-  Give the scratchpad screenshot harness (`shot.sh`) a home in
-  `arch_test_scripts/`; the SSE-hang workaround (strip `app.js`, substitute an
-  appearance stand-in) is the non-obvious part and will be rediscovered
-  otherwise. The script itself was lost with the scratchpad, so it has to be
-  rewritten from the doc's description.
 
 - **N-049** · raised `2026-1118-0719-reliability-pass` · value medium
   Real-browser pass over the new client behavior. Scripted checks in Chrome
@@ -299,6 +298,13 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-032** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-1114-n032-ui-harness
+  `arch_test_scripts/ui_server` serves the real UI over a console whose
+  engine is never started (no sound, no mic; scratch DB and takes dir), and
+  `arch_test_scripts/ui_shot/shot.sh` + `shot.mjs` drive headless Chrome over
+  CDP (no npm deps). CDP waits for DOMContentLoaded, not load, so the SSE hang
+  is gone without stripping app.js: shots show the real client, and `--eval`
+  runs scripted checks. Run end to end; it found N-052.
 - **N-003** · raised `2026-0729-1451-virtual-piano` · closed 2026-12-01, 2026-1201-1106-synth-presets
   Eight additive timbre presets for `PolySynth` (piano, e.piano, organ, pad,
   pluck, bell, flute, reed; `audio/source/synthpresets.go`), equal-RMS

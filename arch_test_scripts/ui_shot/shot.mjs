@@ -1,0 +1,193 @@
+// shot.mjs drives headless Chrome over the DevTools protocol (CDP): load a
+// page, optionally run JavaScript in it, and save a screenshot. Used against
+// arch_test_scripts/ui_server, usually through shot.sh next to this file.
+//
+// Why CDP and not `chrome --headless --screenshot`: the console page holds an
+// SSE stream open (/events, from app.js), and Chrome's one-shot --screenshot
+// mode waits for a page "load" that a streaming request keeps from ever
+// settling. It hangs until killed; --virtual-time-budget doesn't help. The
+// first harness (2026-08-11 restyle) worked around that by stripping app.js
+// from a curl'd copy of the page and painting a stand-in, which also meant
+// the shot showed a fake of what app.js does. Over CDP nothing waits for
+// load: we wait for DOMContentLoaded plus a settle delay, then capture, with
+// the real app.js running and its SSE connected.
+//
+// Needs only Node ≥ 22 (global WebSocket) and Google Chrome; no npm packages.
+//
+//	node shot.mjs --url http://127.0.0.1:8123/ --out /tmp/x.png
+//	              [--width 1440] [--height 900] [--full] [--wait 800]
+//	              [--eval 'js expression'] ... [--js file.js] [--no-shot]
+//
+// --eval / --js run in order after the settle delay; each may return a
+// promise (it's awaited) and each result is printed to stdout as one JSON
+// line, so a check can assert on page state. Uncaught page exceptions and
+// console.error lines are printed to stderr, and an uncaught exception makes
+// the exit status 2, so a scripted check fails loudly on a JS error.
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const CHROME = process.env.CHROME ||
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+// ---- args ----
+const opts = { url: "", out: "", width: 1440, height: 900, full: false, wait: 800, shot: true, scripts: [] };
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  const next = () => {
+    if (i + 1 >= argv.length) die(`${a} needs a value`);
+    return argv[++i];
+  };
+  switch (a) {
+    case "--url": opts.url = next(); break;
+    case "--out": opts.out = next(); break;
+    case "--width": opts.width = +next(); break;
+    case "--height": opts.height = +next(); break;
+    case "--wait": opts.wait = +next(); break;
+    case "--full": opts.full = true; break;
+    case "--no-shot": opts.shot = false; break;
+    case "--eval": opts.scripts.push(next()); break;
+    case "--js": opts.scripts.push(readFileSync(next(), "utf8")); break;
+    default: die(`unknown argument ${a}`);
+  }
+}
+if (!opts.url) die("--url is required");
+if (opts.shot && !opts.out) die("--out is required (or pass --no-shot)");
+
+function die(msg) {
+  console.error("shot.mjs: " + msg);
+  process.exit(1);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- launch Chrome ----
+// A throwaway profile: no extensions, no sign-in, nothing from the user's
+// real Chrome, and nothing left behind. Port 0 lets Chrome pick a free port;
+// it announces the browser endpoint on stderr ("DevTools listening on ws://…").
+const profile = mkdtempSync(join(tmpdir(), "godaw-shot-"));
+const chrome = spawn(CHROME, [
+  "--headless=new",
+  "--remote-debugging-port=0",
+  `--user-data-dir=${profile}`,
+  "--no-first-run",
+  "--no-default-browser-check",
+  "--hide-scrollbars",
+  // Real audio output is irrelevant here (the server never opens a device);
+  // this just keeps a stray Web Audio call in app.js from touching hardware.
+  "--mute-audio",
+  "about:blank",
+], { stdio: ["ignore", "ignore", "pipe"] });
+
+let exitCode = 0;
+function cleanup() {
+  try { chrome.kill(); } catch { /* already gone */ }
+  try { rmSync(profile, { recursive: true, force: true }); } catch { /* best effort */ }
+}
+process.on("exit", cleanup);
+
+const browserWS = await new Promise((resolve, reject) => {
+  let buf = "";
+  const t = setTimeout(() => reject(new Error("Chrome did not announce a DevTools endpoint in 15s")), 15000);
+  chrome.stderr.on("data", (d) => {
+    buf += d;
+    const m = buf.match(/DevTools listening on (ws:\/\/\S+)/);
+    if (m) { clearTimeout(t); resolve(m[1]); }
+  });
+  chrome.on("exit", (code) => reject(new Error(`Chrome exited early (${code}): ${buf.slice(-500)}`)));
+}).catch((e) => die(e.message));
+
+// ---- minimal CDP client ----
+// One browser-level socket; page commands are routed with a sessionId from
+// Target.attachToTarget({flatten: true}). Replies are matched by id; events
+// go to per-method listeners.
+const ws = new WebSocket(browserWS);
+await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+let nextId = 1;
+const pending = new Map();
+const listeners = new Map();
+ws.onmessage = (ev) => {
+  const msg = JSON.parse(ev.data);
+  if (msg.id && pending.has(msg.id)) {
+    const { resolve, reject } = pending.get(msg.id);
+    pending.delete(msg.id);
+    if (msg.error) reject(new Error(`${msg.error.message} ${msg.error.data || ""}`));
+    else resolve(msg.result);
+  } else if (msg.method) {
+    for (const fn of listeners.get(msg.method) || []) fn(msg.params);
+  }
+};
+function send(method, params = {}, sessionId) {
+  const id = nextId++;
+  ws.send(JSON.stringify({ id, method, params, sessionId }));
+  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+}
+function on(method, fn) {
+  if (!listeners.has(method)) listeners.set(method, []);
+  listeners.get(method).push(fn);
+}
+
+try {
+  const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+  const page = (m, p) => send(m, p, sessionId);
+
+  // Report what the page itself complains about.
+  on("Runtime.exceptionThrown", ({ exceptionDetails: d }) => {
+    exitCode = 2;
+    const desc = d.exception?.description || d.text;
+    console.error(`page exception: ${desc} (${d.url || ""}:${d.lineNumber})`);
+  });
+  on("Runtime.consoleAPICalled", ({ type, args }) => {
+    if (type === "error" || type === "warning") {
+      console.error(`console.${type}: ${args.map((a) => a.value ?? a.description).join(" ")}`);
+    }
+  });
+
+  await page("Page.enable");
+  await page("Runtime.enable");
+  await page("Emulation.setDeviceMetricsOverride", {
+    width: opts.width, height: opts.height, deviceScaleFactor: 1, mobile: false,
+  });
+
+  // DOMContentLoaded, never "load" (see the header comment).
+  const domReady = new Promise((res) => on("Page.domContentEventFired", res));
+  await page("Page.navigate", { url: opts.url });
+  await Promise.race([domReady, sleep(10000)]);
+  await sleep(opts.wait);
+
+  for (const src of opts.scripts) {
+    const r = await page("Runtime.evaluate", {
+      expression: src, awaitPromise: true, returnByValue: true, userGesture: true,
+    });
+    if (r.exceptionDetails) {
+      exitCode = 2;
+      console.error(`eval failed: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
+    } else {
+      console.log(JSON.stringify(r.result.value ?? null));
+    }
+  }
+  // Give UI updates triggered by the scripts (transitions, SSE pushes) a
+  // moment to land before the capture.
+  if (opts.scripts.length) await sleep(Math.min(opts.wait, 400));
+
+  if (opts.shot) {
+    let clip;
+    if (opts.full) {
+      const m = await page("Page.getLayoutMetrics");
+      const s = m.cssContentSize || m.contentSize;
+      clip = { x: 0, y: 0, width: Math.ceil(s.width), height: Math.ceil(s.height), scale: 1 };
+    }
+    const { data } = await page("Page.captureScreenshot", {
+      format: "png", captureBeyondViewport: opts.full, ...(clip ? { clip } : {}),
+    });
+    writeFileSync(opts.out, Buffer.from(data, "base64"));
+    console.error(`wrote ${opts.out}`);
+  }
+} catch (e) {
+  console.error("shot.mjs: " + e.message);
+  exitCode = 1;
+}
+ws.close();
+process.exit(exitCode);

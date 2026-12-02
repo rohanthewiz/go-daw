@@ -39,10 +39,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   `tour.seen` is one global flag, which the doc judged right for now.
   Contingent.
 
-- **N-031** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · value low
-  Let plugin modules declare their own `--fam` family colour. Contingent on a
-  plugin wanting one.
-
 - **N-046** · raised `2026-1118-0719-reliability-pass` · value low
   `PolySynth` spends one `math.Sin` per partial per voice per sample. Since
   the N-003 presets that is up to eight (pad, pluck): ~214 µs per 256-frame
@@ -199,6 +195,18 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-031** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-1919-n031-plugin-module-family
+  Built ahead of a consumer, as the user chose after the premise check
+  showed none of the five modules wants one. Optional
+  `module.FamilyMember` (`Family() module.Family`), not part of
+  `AudioModule`. Families: effects (blue, default), dynamics, eq, input,
+  pan. The strip renders `data-fam` on the insert, and each
+  `.mod[data-fam]` joins its section's `--fam` rule, so modules name a
+  family, never a colour. Unknown names fall back to blue and are logged
+  once at plugin load. Tests: `TestFamilyOf`, `TestModuleFamilyAttr`,
+  `TestModuleFamiliesStyled` (compiled CSS vs section colour; all
+  mutation-checked). Headless Chrome: each family's insert matches its
+  section.
 - **N-058** · raised `2026-1201-1901-n023-countin-split-declined` · closed 2026-12-01, 2026-1201-1907-n058-tutorial-demo-in-beats
   Lesson steps carry `beats` (float64) instead of `ms`: melody quarters 1,
   held notes 2, chords 2 with a 4-beat closing chord (were 900/1200 ms).

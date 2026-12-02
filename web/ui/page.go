@@ -20,7 +20,11 @@ type PageData struct {
 	MetroBPM   string   // metronome tempo, from the engine (loaded from settings at startup)
 	MetroBeats string   // beats-per-bar, from the engine, always an offered meter
 	TutCountIn bool     // persisted tutorial count-in preference (default on)
-	TourSeen   bool     // true once the getting-started tour has been finished or dismissed
+	// Tour catalog versions (N-027): TourSeen is the version the reader last
+	// finished or dismissed (0 = never opened), TourVersion the current one.
+	// The gap between them is what the tour opens itself to show.
+	TourSeen    int
+	TourVersion int
 }
 
 // MixerPage renders the complete console HTML document. The page is fully
@@ -82,7 +86,7 @@ func MixerPage(d PageData) string {
 
 			// Last in the body so the overlay stacks above every panel it
 			// spotlights without needing to out-bid anything on z-index.
-			element.RenderComponents(b, TourOverlay{Seen: d.TourSeen}),
+			element.RenderComponents(b, TourOverlay{Seen: d.TourSeen, Version: d.TourVersion}),
 
 			b.Script("src", "/assets/app.js").R(),
 		),

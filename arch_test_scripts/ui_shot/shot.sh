@@ -22,10 +22,14 @@
 #
 # A fresh DB has never seen the tour, so the welcome balloon opens over the
 # console. TOUR=1 keeps it; by default the tour.seen setting is posted first
-# so the shot shows the console itself.
+# so the shot shows the console itself. tour.seen holds the tour catalog
+# version the reader last finished (N-027), so the default posts the current
+# one, read from the page; TOUR_SEEN=N posts N instead, to shot a returning
+# reader of version N (the tour then opens on whatever was added since).
 #
 # Run from anywhere; paths resolve from the repo root so plugins/ and
-# soundbanks/ load as in the app. Environment: PORT, URL_PATH, CHROME, TOUR.
+# soundbanks/ load as in the app. Environment: PORT, URL_PATH, CHROME, TOUR,
+# TOUR_SEEN.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -73,10 +77,18 @@ for _ in $(seq 1 100); do
 done
 
 if [[ "${TOUR:-0}" != "1" ]]; then
+  # The overlay renders the catalog version as data-version (the only
+  # data-version on the page); posting it marks every step as seen. A fixed
+  # "1" would only cover the original tour and open a what's-new run over
+  # the shot once a later version adds steps.
+  seen="${TOUR_SEEN:-}"
+  if [[ -z "$seen" ]]; then
+    seen="$(curl -fsS "http://127.0.0.1:$port/" | grep -o 'data-version="[0-9]*"' | head -1 | tr -dc '0-9' || true)"
+  fi
   # No Origin header, so the same-origin write check lets it through (it
   # only refuses requests a browser marks as cross-site).
   curl -fsS -o /dev/null -X POST -H 'Content-Type: application/json' \
-    -d '{"key":"tour.seen","value":"1"}' "http://127.0.0.1:$port/api/setting"
+    -d "{\"key\":\"tour.seen\",\"value\":\"${seen:-1}\"}" "http://127.0.0.1:$port/api/setting"
 fi
 
 node "$here/shot.mjs" --url "http://127.0.0.1:$port$url_path" "${args[@]}"

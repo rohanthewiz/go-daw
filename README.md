@@ -40,6 +40,9 @@ A web-controlled digital audio workstation / mixing console in Go for macOS.
   the three asks whose action reloads the page (source, module, scene) compare
   against a snapshot taken when the step opened, so they survive it. Ticking an
   ask never advances the tour — it lights up **Next** and leaves the pace to you.
+  Finishing or dismissing the tour records the catalog version you saw; when a
+  later version adds steps (tagged `Since` in `tour/steps.go`), it opens itself
+  once on just those, with their sections marked **new** in the section picker.
 - **Web UI**: rweb server, element-rendered HTML, go-styl (Stylus) styling,
   SSE-driven meters (~12 Hz), tiny vanilla-JS client. The surface is styled
   after the Soundcraft Ui24R: near-black chassis, colour-coded processing

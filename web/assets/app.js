@@ -2046,6 +2046,12 @@
   //     suggested: the client watches the live page and ticks the task line
   //     the moment the reader does it. Ticking never advances the tour — see
   //     tourWatch below for why that restraint is deliberate.
+  //   - A returning reader is not shown the whole tour again when it grows
+  //     (N-027). The page carries the catalog version they last finished
+  //     (data-seen) and the current one (data-version); steps introduced in
+  //     between get a what's-new run on load, scoped to just those steps,
+  //     with Done after the last of them and their sections marked "new" in
+  //     the picker. The Tour button always runs the whole tour.
 
   var tourRoot = document.getElementById("tour");
   if (tourRoot) {
@@ -2071,6 +2077,16 @@
     var tourDone = tourLoad("tour-done");
     var tourBase = tourLoad("tour-base");
 
+    // Catalog versions, rendered by the server (N-027). tourSeenVer is the
+    // version the reader last finished or dismissed, 0 for a first visit;
+    // tourVersion is what ending this run records. tourNewOnly scopes the
+    // current run to the steps introduced after tourSeenVer. It rides
+    // sessionStorage ("tour-new") beside the step index, so a what's-new run
+    // interrupted by a reload resumes as one rather than as the full tour.
+    var tourSeenVer = parseInt(tourRoot.dataset.seen || "0", 10) || 0;
+    var tourVersion = parseInt(tourRoot.dataset.version || "1", 10) || 1;
+    var tourNewOnly = false;
+
     function tourLoad(key) {
       try { return JSON.parse(sessionStorage.getItem(key) || "{}") || {}; }
       catch (_) { return {}; }
@@ -2085,6 +2101,40 @@
     var EDGE = 12;         // minimum distance from the viewport edge
 
     function tourActive() { return tourIdx >= 0; }
+
+    // -- what's new (N-027) ----------------------------------------------------
+    // Scoping is per step (a step's since is the version it arrived in, absent
+    // meaning 1, the original tour) and only labelled per section, so a step
+    // added to an older section is covered the same way as a new section.
+
+    // tourIsNew: the step arrived after the version this reader finished.
+    // Never true on a first visit: everything is new then, and marking every
+    // section "new" would say nothing, so the full run covers it unmarked.
+    function tourIsNew(s) {
+      return tourSeenVer > 0 && (s.since || 1) > tourSeenVer;
+    }
+
+    function tourInScope(i) {
+      return !tourNewOnly || tourIsNew(tourSteps[i]);
+    }
+
+    // The indices this run walks, in order: every step, or only the new ones.
+    // The count, the dots, Back's floor and the Done label all read it, so a
+    // what's-new run of four steps says "2 / 4" and ends after the fourth,
+    // rather than "28 / 38" with Next leading into material already seen.
+    function tourScope() {
+      var out = [];
+      for (var i = 0; i < tourSteps.length; i++) if (tourInScope(i)) out.push(i);
+      return out;
+    }
+
+    function setNewOnly(on) {
+      tourNewOnly = on;
+      try {
+        if (on) sessionStorage.setItem("tour-new", "1");
+        else sessionStorage.removeItem("tour-new");
+      } catch (_) {}
+    }
 
     // -- collapsed sections --------------------------------------------------
     // Most channel-strip sections ship folded. Opening the ancestors of a
@@ -2303,6 +2353,9 @@
     function paintDots() {
       tourDotsEl.innerHTML = "";
       tourSteps.forEach(function (s, i) {
+        // A what's-new run shows only its own steps' dots: a dot is a jump,
+        // and one into old material would quietly leave the scoped run.
+        if (!tourInScope(i)) return;
         var dot = document.createElement("button");
         dot.className = "tour-dot";
         dot.title = s.title;
@@ -2330,23 +2383,38 @@
     // fillSections lists the tour's sections in order, once per load of the
     // steps (the server may drop steps, and with them whole sections). Each
     // option's value is the section name; picking one jumps to its first
-    // step (N-028).
+    // step (N-028). A section holding any step newer than the reader's last
+    // finished version reads "· new" (N-027) — in the list and, since a
+    // select shows its chosen option, in the balloon head too — until a run
+    // ends and records the current version, which refills the list unmarked.
     function fillSections() {
       tourSectionEl.innerHTML = "";
-      var seen = {};
+      var opts = {};
       tourSteps.forEach(function (s) {
-        if (seen[s.section]) return;
-        seen[s.section] = true;
-        var o = document.createElement("option");
-        o.value = s.section;
-        o.textContent = "◈ " + s.section;
-        tourSectionEl.appendChild(o);
+        var o = opts[s.section];
+        if (!o) {
+          o = opts[s.section] = document.createElement("option");
+          o.value = s.section;
+          o.textContent = "◈ " + s.section;
+          tourSectionEl.appendChild(o);
+        }
+        // Checked on every step, not just the section's first: a step added
+        // to an older section marks it too.
+        if (tourIsNew(s) && !o.dataset.isNew) {
+          o.dataset.isNew = "1";
+          o.textContent += " · new";
+        }
       });
     }
     tourSectionEl.addEventListener("change", function () {
       var want = tourSectionEl.value;
+      // Picking a section with nothing new in it from a what's-new run is
+      // asking for the tour itself, so the run widens to all steps; Done then
+      // comes at the real end. Picking another new section stays scoped.
+      var opt = tourSectionEl.selectedOptions[0];
+      if (tourNewOnly && !(opt && opt.dataset.isNew)) setNewOnly(false);
       for (var i = 0; i < tourSteps.length; i++) {
-        if (tourSteps[i].section === want) {
+        if (tourSteps[i].section === want && tourInScope(i)) {
           // Searching forward from the section's first step: a step whose
           // target is missing is skipped, as with Next.
           tourGo(i, 1);
@@ -2356,16 +2424,19 @@
     });
 
     function paintStep(step, el) {
+      // Position, floor and end are all within the run's scope: the whole
+      // catalog normally, only the new steps in a what's-new run.
+      var scope = tourScope();
       tourSectionEl.value = step.section;
-      tourCountEl.textContent = tourIdx + 1 + " / " + tourSteps.length;
+      tourCountEl.textContent = scope.indexOf(tourIdx) + 1 + " / " + scope.length;
       tourTitleEl.textContent = step.title;
       tourBodyEl.textContent = step.body;
       tourTipEl.textContent = step.tip || "";
       tourTipEl.dataset.on = step.tip ? "1" : "0";
       paintAsk(); // before measuring: a task line changes the balloon's height
-      document.getElementById("tour-back").disabled = tourIdx === 0;
+      document.getElementById("tour-back").disabled = tourIdx === scope[0];
       document.getElementById("tour-next").textContent =
-        tourIdx === tourSteps.length - 1 ? "Done" : "Next";
+        tourIdx === scope[scope.length - 1] ? "Done" : "Next";
       paintDots();
 
       // Measure after the text lands: the balloon's height depends on it.
@@ -2377,7 +2448,9 @@
 
     // Move to step i, searching onward in `dir` past any step whose target is
     // gone or hidden — a channel whose source was switched no longer has an
-    // oscillator row, and a step about one is not worth stopping on.
+    // oscillator row, and a step about one is not worth stopping on. Steps
+    // outside a what's-new run's scope are passed over the same way, which is
+    // what makes Next from its last step fall off the end and finish it.
     function tourGo(i, dir) {
       dir = dir || 1;
       restoreSections();
@@ -2385,6 +2458,10 @@
 
       while (i >= 0 && i < tourSteps.length) {
         var step = tourSteps[i];
+        if (!tourInScope(i)) {
+          i += dir;
+          continue;
+        }
         if (!step.target) {
           tourIdx = i;
           tourShow(step, null);
@@ -2418,8 +2495,12 @@
       tourWatchOff = tourWatch(step);
     }
 
-    function tourStart(i) {
+    // newOnly scopes the run to the steps added since the reader's last
+    // finished version; every other caller (the Tour button, a first visit)
+    // gets the whole tour.
+    function tourStart(i, newOnly) {
       if (!tourSteps.length) return;
+      setNewOnly(!!newOnly);
       tourRoot.dataset.open = "1";
       tourGo(clamp(i || 0, 0, tourSteps.length - 1), 1);
     }
@@ -2437,14 +2518,20 @@
       // than from a page that happens to still be muted from last time.
       tourDone = {};
       tourBase = {};
+      setNewOnly(false);
       try {
         sessionStorage.removeItem("tour-step");
         sessionStorage.removeItem("tour-done");
         sessionStorage.removeItem("tour-base");
       } catch (_) {}
-      if (done && !tourRoot.dataset.seen) {
-        tourRoot.dataset.seen = "1";
-        post("/api/setting", { key: "tour.seen", value: "1" });
+      // Ending any run, full or what's-new, finished or dismissed, records
+      // the current catalog version: whatever it held has now been offered.
+      // The "new" marks are spent with it, so the picker is refilled plain.
+      if (done && tourSeenVer < tourVersion) {
+        tourSeenVer = tourVersion;
+        tourRoot.dataset.seen = String(tourVersion);
+        post("/api/setting", { key: "tour.seen", value: String(tourVersion) });
+        fillSections();
       }
     }
 
@@ -2481,13 +2568,21 @@
       fillSections();
 
       // A stored index means the page reloaded under a running tour (the
-      // reader changed a source or added a module), so resume there. Otherwise
-      // a profile that has never seen the tour gets it opened for them —
-      // that's the whole point of a getting-started tour.
-      var resume = null;
-      try { resume = sessionStorage.getItem("tour-step"); } catch (_) {}
-      if (resume !== null) tourStart(parseInt(resume, 10) || 0);
-      else if (!tourRoot.dataset.seen) tourStart(0);
+      // reader changed a source or added a module), so resume there, in the
+      // same scope. Otherwise a profile that has never seen the tour gets it
+      // opened for them — that's the whole point of a getting-started tour —
+      // and one that finished an older version gets a run of what was added
+      // since (N-027). A new step this instance filtered out (its capability
+      // is absent) is not in tourSteps, so it opens nothing, and the version
+      // stays unrecorded until a run that does have something to show ends.
+      var resume = null, resumeNew = false;
+      try {
+        resume = sessionStorage.getItem("tour-step");
+        resumeNew = sessionStorage.getItem("tour-new") === "1";
+      } catch (_) {}
+      if (resume !== null) tourStart(parseInt(resume, 10) || 0, resumeNew);
+      else if (!tourSeenVer) tourStart(0, false);
+      else if (tourSteps.some(tourIsNew)) tourStart(0, true);
     }).catch(function (e) { console.error("tour", e); });
   }
 

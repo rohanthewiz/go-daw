@@ -73,7 +73,7 @@ func main() {
 	}
 
 	// A fresh store per run keeps shots deterministic: no saved settings
-	// (piano octave, metronome BPM, tour-seen flag) or scenes leak in from
+	// (piano octave, metronome BPM, tour-seen version) or scenes leak in from
 	// whatever the real godaw.db holds.
 	if *dbPath == "" {
 		dir, err := os.MkdirTemp("", "godaw-ui-")

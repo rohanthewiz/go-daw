@@ -43,6 +43,44 @@ type Step struct {
 	// Do is an optional action the reader can take on this step that the tour
 	// can actually verify. Absent on the steps that only explain something.
 	Do *Do `json:"do,omitempty"`
+	// Since is the catalog version that introduced the step; zero means 1, the
+	// original tour, so none of the original steps carry it. Tag every step of
+	// a section added later with the next version (Version() follows on its
+	// own). A returning reader who finished an older version then gets a
+	// what's-new run of just those steps when the page loads, instead of
+	// either nothing (the reader has "seen the tour") or the whole tour again.
+	// A single step added to an older section may be tagged the same way; the
+	// client scopes the run per step and only labels it by section.
+	Since int `json:"since,omitempty"`
+}
+
+// Introduced is the catalog version the step arrived in, with Since's zero
+// value read as the original tour.
+func (s Step) Introduced() int {
+	if s.Since < 1 {
+		return 1
+	}
+	return s.Since
+}
+
+// Version is the catalog's content version: the newest Introduced among its
+// steps. The tour.seen setting stores the version a reader last finished or
+// dismissed (0 = never), so "what is new for this reader" is just the steps
+// introduced after it.
+//
+// It is derived rather than a hand-bumped constant so adding a tagged section
+// cannot leave the version behind. A counter rather than a set of section
+// names because the stored value predates this (it was a "0"/"1" flag, and
+// "1" still means exactly "finished the original tour"), and because renaming
+// a section must not make it look new to every returning reader.
+func Version() int { return version(builtin) }
+
+func version(steps []Step) int {
+	v := 1
+	for _, s := range steps {
+		v = max(v, s.Introduced())
+	}
+	return v
 }
 
 // Do turns "try this" into something the tour notices. A step carrying one

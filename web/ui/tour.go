@@ -1,6 +1,10 @@
 package ui
 
-import "github.com/rohanthewiz/element"
+import (
+	"strconv"
+
+	"github.com/rohanthewiz/element"
+)
 
 // TourOverlay is the getting-started tour's shell: a spotlight ring and a
 // balloon, both empty and hidden until app.js drives them. Like the tutorial
@@ -26,13 +30,22 @@ type TourOverlay struct {
 	// than being fetched after load, so the auto-start decision on a first
 	// visit is made before paint and the tour never flashes open on a return
 	// visit that had already dismissed it.
-	Seen bool
+	//
+	// It is the catalog version the reader last finished or dismissed, 0 for
+	// never (N-027). Version is the current catalog's; app.js opens the whole
+	// tour when Seen is 0, a what's-new run of the steps introduced after Seen
+	// when Seen < Version, and nothing otherwise. It posts Version back as the
+	// new Seen when a run ends.
+	Seen    int
+	Version int
 }
 
 func (t TourOverlay) Render(b *element.Builder) (x any) {
-	attrs := []string{"id", "tour"}
-	if t.Seen {
-		attrs = append(attrs, "data-seen", "1")
+	// data-seen stays absent for a reader who never opened the tour, as it was
+	// when it was a "1" flag, so "no attribute" keeps meaning "first visit".
+	attrs := []string{"id", "tour", "data-version", strconv.Itoa(max(t.Version, 1))}
+	if t.Seen > 0 {
+		attrs = append(attrs, "data-seen", strconv.Itoa(t.Seen))
 	}
 
 	b.DivClass("tour", attrs...).R(

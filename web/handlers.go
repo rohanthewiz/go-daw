@@ -89,10 +89,11 @@ func (srv *Server) pageHandler(ctx rweb.Context) error {
 		// Default on: the count-in is the pedagogically safer choice, so a
 		// fresh profile gets it and only an explicit uncheck persists "0".
 		TutCountIn: srv.setting("tut.countin", "1") != "0",
-		// Default off, so a fresh profile is a first visit and the tour opens
-		// itself; finishing or dismissing it persists "1" and it never
-		// auto-opens again.
-		TourSeen: srv.setting("tour.seen", "0") == "1",
+		// Default 0, so a fresh profile is a first visit and the tour opens
+		// itself; finishing or dismissing it persists the catalog version,
+		// and it auto-opens again only on steps a later version adds (N-027).
+		TourSeen:    tourSeen(srv.setting("tour.seen", "0")),
+		TourVersion: tour.Version(),
 	})
 	return ctx.WriteHTML(html)
 }
@@ -968,12 +969,34 @@ var settingValidators = map[string]func(value string) error{
 		return serr.New("count-in flag must be 0 or 1", "value", value)
 	},
 	"tour.seen": func(value string) error {
-		switch value {
-		case "0", "1":
-			return nil
+		// The catalog version the reader last finished or dismissed (N-027).
+		// "0" and "1" are still valid, so values saved while this was a
+		// boolean read the same: "1" is the original tour. The ceiling is the
+		// running catalog's version: the client only ever posts that, and
+		// nothing above it means anything to this build.
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			return serr.Wrap(err, "msg", "tour-seen must be a tour catalog version")
 		}
-		return serr.New("tour-seen flag must be 0 or 1", "value", value)
+		if n < 0 || n > tour.Version() {
+			return serr.New("tour-seen version out of range",
+				"value", value, "catalog_version", strconv.Itoa(tour.Version()))
+		}
+		return nil
 	},
+}
+
+// tourSeen reads the stored tour.seen setting as a catalog version for the
+// page render. Anything unreadable counts as never seen (0), matching the old
+// flag, where any value but "1" opened the tour. A version above the running
+// catalog's (a database last used by a newer build) is capped to it: that
+// reader has seen everything this build can show.
+func tourSeen(stored string) int {
+	n, err := strconv.Atoi(stored)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return min(n, tour.Version())
 }
 
 // settingHandler persists one UI preference. Saves are discrete user actions

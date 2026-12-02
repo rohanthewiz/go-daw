@@ -159,6 +159,88 @@ func TestPianoPresetMatchesOriginalTone(t *testing.T) {
 	}
 }
 
+// TestPolySynthPhasorMatchesExactSine guards the phasor oscillator (N-046)
+// where a rotation recurrence would fail: long holds and odd block sizes. It
+// holds a pad note for 40 s, Reading blocks of 1…4096 frames in a cycle, and
+// from 10 s on compares every sample with a direct math.Sin sum whose phases
+// come straight from the frame count, frac(inc·t). Any drift carried across
+// a block boundary, or a phase advance that doesn't match the frames
+// rendered, would grow with time and fail here long before it was audible.
+//
+// The pad is chosen because it has inharmonic (detuned) partials and a
+// sustain level. By 10 s its decay has reached a float64 fixed point — not
+// exactly sustain: env = s + (env−s)·c stalls a few thousand ulp above s,
+// where (env−s)·c rounds back to the same gap — so the reference needs no
+// envelope model, only that settled level, which the test pins as constant.
+func TestPolySynthPhasorMatchesExactSine(t *testing.T) {
+	const (
+		note, vel, levelDB = 60, 0.8, -12.0
+		holdFrames         = 40 * int(tRate)
+		checkFrom          = 10 * int(tRate)
+	)
+	pad := presetIndex(t, "pad")
+	p := NewPolySynth(tRate, levelDB)
+	p.SetPreset(pad)
+	p.NoteOn(note, vel)
+
+	sizes := []int{1, 7, 256, 333, 4096}
+	buf := make([]float32, 2*4096)
+	lvl := dsp.DBToLin(levelDB)
+	pre := &synthPresets[pad]
+
+	var v *voice        // the one sounding voice, found after the first Read
+	var envHeld float64 // settled envelope level, latched at checkFrom
+	frame := 0
+	for b := 0; frame < holdFrames; b++ {
+		size := sizes[b%len(sizes)]
+		l, r := buf[:size], buf[4096:4096+size]
+		p.Read(l, r)
+		if v == nil {
+			for i := range p.voices {
+				if p.voices[i].state != voiceIdle {
+					v = &p.voices[i]
+				}
+			}
+			if v == nil || v.n != pre.n {
+				t.Fatal("pad voice not sounding with all partials")
+			}
+		}
+		if frame+size > checkFrom {
+			// v.env after the block is what every sample in it used, as
+			// long as it no longer moves.
+			if envHeld == 0 {
+				envHeld = v.env
+				if math.Abs(envHeld-pre.sustain) > 1e-9 {
+					t.Fatalf("env %v at %.1f s, want settled at sustain %v", envHeld, float64(frame)/tRate, pre.sustain)
+				}
+			}
+			if v.env != envHeld {
+				t.Fatalf("env moved %v → %v at %.1f s; reference assumes it settled", envHeld, v.env, float64(frame)/tRate)
+			}
+			for i := range size {
+				tf := float64(frame + i)
+				if frame+i < checkFrom {
+					continue
+				}
+				var s float64
+				for k := 0; k < v.n; k++ {
+					ph := v.inc[k] * tf
+					s += v.amp[k] * math.Sin(2*math.Pi*(ph-math.Floor(ph)))
+				}
+				s *= envHeld * vel * lvl
+				wl, wr := float32(s*v.gl), float32(s*v.gr)
+				// Same 1e-6 bound as the piano tone test: float32 output
+				// rounding plus reordered float64 products, nothing more.
+				if math.Abs(float64(l[i]-wl)) > 1e-6 || math.Abs(float64(r[i]-wr)) > 1e-6 {
+					t.Fatalf("t=%.4f s (block size %d, sample %d): got (%v,%v), exact sine (%v,%v)",
+						tf/tRate, size, i, l[i], r[i], wl, wr)
+				}
+			}
+		}
+		frame += size
+	}
+}
+
 // TestPolySynthPresetsSound plays one note on every preset: it must make
 // finite, bounded sound while held and fall silent after release.
 func TestPolySynthPresetsSound(t *testing.T) {

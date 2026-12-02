@@ -67,11 +67,33 @@ type voice struct {
 	// every non-integer partial once per cycle. Phases survive across blocks
 	// and across re-strikes/steals, so a voice never restarts mid-waveform.
 	n     int                       // partials in use: the preset's count, cut at Nyquist
-	phase [synthMaxPartials]float64 // 0..1 cycle position per partial
+	phase [synthMaxPartials]float64 // 0..1 cycle position per partial, at the start of the next block
 	inc   [synthMaxPartials]float64 // phase increment per sample (ratio·freq / sampleRate)
 	amp   [synthMaxPartials]float64 // normalized partial amplitude, latched from the preset
 	pEnv  [synthMaxPartials]float64 // per-partial brightness envelope 0..1 (see partialDef.damp)
 	pCoef [synthMaxPartials]float64 // per-sample multiplier for pEnv; 1 = undamped
+
+	// Phasor oscillators. Rather than one math.Sin per partial per sample,
+	// each partial is a unit vector (cos θ, sin θ) rotated by a fixed angle
+	// ω = 2π·inc every sample — one complex multiply (4 mul, 2 add):
+	//
+	//	sin(θ+ω) = sin θ·cos ω + cos θ·sin ω
+	//	cos(θ+ω) = cos θ·cos ω − sin θ·sin ω
+	//
+	// Unlike a Chebyshev/sin(k·θ) recursion this works for any ratio, so
+	// bell's inharmonic modes and the pad's detuned pairs cost the same as
+	// harmonics, and unlike a wavetable there is no table to build per
+	// preset and no interpolation error.
+	//
+	// A rotation recurrence accumulates rounding: magnitude and angle drift
+	// by ~1 ulp per step. Instead of renormalizing, Read reseeds (pc, ps)
+	// from the phase accumulator with an exact Sincos at the start of every
+	// block and advances phase by inc·frames at the end, so phase stays the
+	// single source of truth and drift can never span more than one block
+	// (~256·1e-16, far below float32 output resolution) however long a pad
+	// is held.
+	pc, ps     [synthMaxPartials]float64 // running cos/sin of the partial's phase, valid within a block
+	rotC, rotS [synthMaxPartials]float64 // cos ω, sin ω of the per-sample step; latched at note-on with inc
 
 	env    float64 // current envelope level 0..1
 	vel    float64 // strike velocity 0..1, scales amplitude
@@ -322,6 +344,9 @@ func (p *PolySynth) noteOnVoice(note int, vel float64) {
 			break
 		}
 		v.inc[k] = f / p.sampleRate
+		// Step rotation for the phasor (see voice.pc). Computed here, not per
+		// block, because inc only changes at note-on.
+		v.rotS[k], v.rotC[k] = math.Sincos(2 * math.Pi * v.inc[k])
 		v.amp[k] = pre.amp[k]
 		v.pCoef[k] = 1
 		if pre.damp[k] > 0 {
@@ -411,6 +436,19 @@ func (p *PolySynth) Read(l, r []float32) int {
 		if v.state == voiceIdle {
 			continue
 		}
+
+		// Seed the phasors from the authoritative phases (see voice.pc).
+		// One Sincos per partial per block instead of per sample: 1/256 of
+		// the old trig cost at the default block size.
+		n := v.n
+		for k := 0; k < n; k++ {
+			v.ps[k], v.pc[k] = math.Sincos(2 * math.Pi * v.phase[k])
+		}
+		// rendered counts the frames this voice actually produced, so the
+		// phase advance below matches what was heard even if the voice
+		// parks mid-block.
+		rendered := len(l)
+
 		for i := range l {
 			switch v.state {
 			case voiceAttack:
@@ -434,6 +472,7 @@ func (p *PolySynth) Read(l, r []float32) int {
 			if v.state != voiceAttack && v.env < 1e-4 {
 				v.state = voiceIdle
 				v.env = 0
+				rendered = i
 				break
 			}
 
@@ -444,22 +483,33 @@ func (p *PolySynth) Read(l, r []float32) int {
 			// partials.
 			attacking := v.state == voiceAttack
 			var s float64
-			for k := 0; k < v.n; k++ {
-				s += v.amp[k] * v.pEnv[k] * math.Sin(2*math.Pi*v.phase[k])
+			for k := 0; k < n; k++ {
+				sn, cs := v.ps[k], v.pc[k]
+				s += v.amp[k] * v.pEnv[k] * sn
 				if attacking {
 					v.pEnv[k] = math.Min(1, v.pEnv[k]+v.attackStep)
 				} else {
 					v.pEnv[k] *= v.pCoef[k]
 				}
-				v.phase[k] += v.inc[k]
-				if v.phase[k] >= 1 {
-					v.phase[k] -= 1
-				}
+				// Rotate the phasor one sample forward (angle-addition
+				// identities above voice.pc).
+				v.ps[k] = sn*v.rotC[k] + cs*v.rotS[k]
+				v.pc[k] = cs*v.rotC[k] - sn*v.rotS[k]
 			}
 			s *= v.env * v.vel * lvl
 
 			l[i] += float32(s * v.gl)
 			r[i] += float32(s * v.gr)
+		}
+
+		// Advance the authoritative phases by what was rendered and wrap to
+		// 0..1. One multiply-and-floor per block replaces the old per-sample
+		// add-and-wrap, and is if anything more exact (one rounding instead
+		// of one per sample). inc < 0.45 and frames are bounded by the
+		// block, so the product stays far inside float64's exact range.
+		for k := 0; k < n; k++ {
+			ph := v.phase[k] + v.inc[k]*float64(rendered)
+			v.phase[k] = ph - math.Floor(ph)
 		}
 	}
 	return len(l)

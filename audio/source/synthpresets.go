@@ -15,9 +15,11 @@ import "math"
 // what an older scene (no "preset" field) decodes to.
 
 // synthMaxPartials caps the additive partial count. It sizes the fixed
-// per-voice arrays, so it is also the worst-case sin() count per voice per
-// sample: 16 voices × 8 partials × 48 kHz ≈ 6M sin/s, a few percent of one
-// core (see BenchmarkPolySynthFullPool).
+// per-voice arrays, so it is also the worst-case oscillator count per voice
+// per sample: 16 voices × 8 partials × 48 kHz ≈ 6M partial-samples/s. Each
+// is a phasor rotation rather than a sin() call (see voice.pc), which puts
+// the full pool under 1% of one 256-frame block on an M3, down from ~4%
+// with math.Sin (BenchmarkPolySynthFullPool, N-046).
 const synthMaxPartials = 8
 
 // partialDef is one sine component of a preset.

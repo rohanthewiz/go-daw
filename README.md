@@ -167,6 +167,22 @@ func (b *BassXpander) Params() []module.ParamSpec {
 - `SetParam(id, value)` / `GetParam(id)` — switch on the param ID and
   forward to the matching ParamCell.
 
+**Optional: declare a family.** Every insert is drawn in the Modules
+section's blue, the effects family. A module that does another job can also
+implement `module.FamilyMember` to take that family's colour: its header tab,
+name and slider fills then match the strip section it behaves like:
+
+```go
+func (c *Comp) Family() module.Family { return module.FamilyDynamics }
+```
+
+The families are `FamilyEffects` (blue, the default), `FamilyDynamics`
+(green, like Gate/Comp), `FamilyEQ` (red, like Filters/EQ), `FamilyInput`
+(orange, like the source row) and `FamilyPan` (teal, like Pan). A module
+names a family, not a colour, so the console stays inside its palette. An
+unknown name falls back to blue and is logged once when the plugin loads. The
+Bass Xpander doesn't declare one, so it stays blue.
+
 **4. Build the `.so`** (from the repo root, same toolchain as the binary):
 
 ```bash

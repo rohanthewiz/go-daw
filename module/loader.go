@@ -79,6 +79,15 @@ func loadPlugin(path string) (name string, ok bool) {
 		logger.LogErr(serr.New("plugin module has an empty name", "path", path), "msg", "skipping plugin")
 		return "", false
 	}
+	// A declared family the stylesheet doesn't map (a typo, or a family
+	// from a newer host) renders as the default effects colour. Say so
+	// once here, where the author is looking, rather than on every page
+	// render. Not fatal: the module works either way. Family() is plugin
+	// code too, so it runs under the recover above like Name().
+	if fm, declares := probe.(FamilyMember); declares && FamilyOf(probe) == "" {
+		logger.Warn("Plugin module declares an unknown family; it will use the effects colour",
+			"name", name, "family", string(fm.Family()), "path", path)
+	}
 	Register(name, factory)
 	logger.Info("Loaded plugin module", "name", name, "path", path)
 	return name, true

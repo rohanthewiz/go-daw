@@ -404,7 +404,17 @@ func (cs ChannelStrip) renderModules(b *element.Builder) (x any) {
 			for idx, m := range mods {
 				idxStr := strconv.Itoa(idx)
 				midStr := strconv.FormatUint(mids[idx], 10)
-				b.DivClass("mod", "data-mid", midStr).R(
+				// data-fam (N-031) puts the insert in the family its
+				// module declares; the stylesheet gives .mod[data-fam]
+				// that family's --fam, which the insert's tab, name and
+				// sliders all read. No attribute means it inherits the
+				// Modules section's blue. FamilyOf only returns names
+				// from module.Families(), so the value needs no escaping.
+				modAttrs := []string{"data-mid", midStr}
+				if fam := module.FamilyOf(m); fam != "" {
+					modAttrs = append(modAttrs, "data-fam", string(fam))
+				}
+				b.DivClass("mod", modAttrs...).R(
 					b.DivClass("mod-head").R(
 						b.Span().T(esc(m.Name())),
 						b.ButtonClass("mod-remove", "data-role", "mod-remove",

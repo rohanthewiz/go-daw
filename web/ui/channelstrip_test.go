@@ -8,6 +8,7 @@ import (
 	"github.com/rohanthewiz/element"
 	"github.com/rohanthewiz/go-daw/audio/source"
 	"github.com/rohanthewiz/go-daw/mixer"
+	"github.com/rohanthewiz/go-daw/module"
 )
 
 // TestSynthPresetSelect: a synth channel renders a preset select listing
@@ -96,5 +97,53 @@ func TestWavOptions(t *testing.T) {
 	}
 	if l := wavLabel("/abs/path/to/samples/kick.wav"); l != "samples/kick.wav" {
 		t.Fatalf("wavLabel = %q", l)
+	}
+}
+
+// famInsert is an insert that declares a module family (N-031); plainInsert
+// declares none.
+type famInsert struct {
+	plainInsert
+	fam module.Family
+}
+
+func (f famInsert) Family() module.Family { return f.fam }
+
+type plainInsert struct{}
+
+func (plainInsert) Name() string                  { return "plain" }
+func (plainInsert) Init(float64, int) error       { return nil }
+func (plainInsert) Process(l, r []float32)        {}
+func (plainInsert) Params() []module.ParamSpec    { return nil }
+func (plainInsert) SetParam(id string, v float64) {}
+func (plainInsert) GetParam(id string) float64    { return 0 }
+
+// TestModuleFamilyAttr (N-031): an insert whose module declares a known
+// family carries data-fam on its own .mod element, which is what the
+// stylesheet keys the colour on; one that declares nothing, or a family the
+// stylesheet doesn't map, renders without it and keeps the section's blue.
+func TestModuleFamilyAttr(t *testing.T) {
+	ch := mixer.NewChannel(1, 48000, 256)
+	dyn := ch.AddModule(famInsert{fam: module.FamilyDynamics})
+	plain := ch.AddModule(plainInsert{})
+	typo := ch.AddModule(famInsert{fam: "dynamic"})
+
+	b := element.NewBuilder()
+	ChannelStrip{Ch: ch}.Render(b)
+	html := b.String()
+
+	modTag := func(mid uint64) string {
+		return `<div class="mod" data-mid="` + strconv.FormatUint(mid, 10) + `"`
+	}
+	if !strings.Contains(html, modTag(dyn)+` data-fam="dynamics">`) {
+		t.Errorf("dynamics insert lacks data-fam on its .mod:\n%s", html)
+	}
+	for name, mid := range map[string]uint64{"plain": plain, "unknown family": typo} {
+		if !strings.Contains(html, modTag(mid)+`>`) {
+			t.Errorf("%s insert: want a .mod with no data-fam:\n%s", name, html)
+		}
+	}
+	if n := strings.Count(html, "data-fam="); n != 1 {
+		t.Errorf("data-fam appears %d times, want 1", n)
 	}
 }

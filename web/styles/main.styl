@@ -12,7 +12,10 @@
 //  --fam  Each processing section sets a "family" colour (EQ red, dynamics
 //         green, effects blue, input orange, pan cyan) that every slider,
 //         indicator and header bar inside it inherits. Adding a section means
-//         setting one variable, not restyling its contents.
+//         setting one variable, not restyling its contents. An insert in the
+//         Modules section can join another family by declaring it
+//         (module.FamilyMember, N-031): it renders with data-fam, and the
+//         family rules below map that name to the matching section's colour.
 //
 //  --f    Native range inputs expose no hook for "the travel behind the cap",
 //         so each slider carries --f: a unitless 0..1 position written by the
@@ -43,6 +46,7 @@ blue     = #3576b1
 orange   = #c4673a
 gold     = #ecca12
 pink     = #ba5d81
+teal     = #12a0a0   // pan family (the Ui24R's pan runs cyan)
 muteRed  = #b53636
 soloGold = #c3a72d
 vuBg     = #5e6168   // meters sit on light grey, not black
@@ -399,17 +403,30 @@ select
 // ---- sections --------------------------------------------------------------
 // Family colours. A section only declares --fam; its header bar, sliders and
 // indicators all read it from here.
-.sect[data-sect="gate"], .sect[data-sect="comp"]
+//
+// Each .mod[data-fam] selector sits in the same rule as the section it
+// matches (pan's apart, below), so a module that declares a family
+// (module.FamilyOf, N-031) can only take a colour a section already uses, and
+// recolouring a family recolours its inserts with it. The value is set on the .mod itself, which
+// overrides the blue it would otherwise inherit from the Modules section.
+// web/family_test.go checks that every module.Families() name has a rule here
+// and that it matches its section's colour.
+.sect[data-sect="gate"], .sect[data-sect="comp"], .mod[data-fam="dynamics"]
   --fam green
 
-.sect[data-sect="filters"], .sect[data-sect="eq"]
+.sect[data-sect="filters"], .sect[data-sect="eq"], .mod[data-fam="eq"]
   --fam red
 
-.sect[data-sect="reverb"], .sect[data-sect="modules"]
+.sect[data-sect="reverb"], .sect[data-sect="modules"], .mod[data-fam="effects"]
   --fam blue
 
-.src-row
+.src-row, .mod[data-fam="input"]
   --fam orange
+
+// Pan's own rule (.ctl-pan) lives with the slider styles further down, since
+// it also lights the readout; the family alone is set here.
+.mod[data-fam="pan"]
+  --fam teal
 
 .sect
   background panel
@@ -518,7 +535,7 @@ button:focus-visible, select:focus-visible, input[type="text"]:focus-visible, in
 
 // Pan runs cyan, as the Ui24R's does, and prints L/C/R rather than a number.
 .ctl-pan
-  --fam #12a0a0
+  --fam teal
   .readout
     color led
 

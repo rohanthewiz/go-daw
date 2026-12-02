@@ -30,14 +30,9 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (Closed, Non-goals, or a move between the three).
 - Open, Validate and Roadmap each stay in ID order.
 
-**Next ID:** N-056
+**Next ID:** N-058
 
 ## Open
-
-- **N-021** · raised `2026-0731-1301-metronome-count-in` · value low
-  If sample-accurate click spacing ever matters, move the beat clock into the
-  engine (samples-per-beat counter in the callback); the browser only
-  starts/stops it. Contingent.
 
 - **N-023** · raised `2026-0731-1728-tutorial-countin-toggle` · value low
   Split the count-in toggle "if desired": Listen keeps its count-in while Start
@@ -61,6 +56,13 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   rotation (one complex multiply, periodic renormalization) or per-preset
   wavetables for the harmonic presets would cut it several-fold. Only worth
   it if voice count grows or slower CPUs show it.
+
+- **N-057** · raised `2026-1201-1856-n021-engine-beat-clock` · value low
+  With the beat clock now in the engine (N-021), the record count-in could
+  start the take on the running metronome's next downbeat instead of a
+  browser-timed bar from the REC press, so a take begins on the grid the
+  player hears. Today, while the metronome runs, the count-in just waits a
+  bar of setTimeout and posts `record/start`, out of phase with the click.
 
 ## Validate
 
@@ -95,9 +97,10 @@ defect.
   focused, blur releasing a held key, and meter painting. Not yet seen
   live: the red fault rail and its toast (no fault was triggered), meter
   SSE closing and reopening as the tab hides and shows, a real Cmd-Tab and
-  a hardware MIDI key during release-all, the metronome after the tab sits
-  in the background, scene overwrite/delete confirms, and the take-saved
-  toast after REC.
+  a hardware MIDI key during release-all, the metronome's beat flash after
+  the tab sits in the background (the click itself no longer depends on the
+  tab: it runs in the engine since N-021), scene overwrite/delete confirms,
+  and the take-saved toast after REC.
 
 - **N-050** · raised `2026-1201-1106-synth-presets` · value low
   Hear the N-003 synth presets in the running app. The voicings were set
@@ -116,6 +119,15 @@ defect.
   tablet) staying in step, including the crossfader panel; a VoiceOver pass
   over the new accessible names; and, on an Intel Mac, CPU at idle with the
   reverb on (the denormal flush, N-045).
+
+- **N-056** · raised `2026-1201-1856-n021-engine-beat-clock` · value low
+  Hear the engine-side metronome (N-021) on the real device. Spacing is
+  pinned to the sample by tests, and tabs, pushes and the flash were driven
+  in headless Chrome, but the app never ran with sound. By ear: steady at
+  240–300 bpm under load (a SoundFont song playing); a BPM edit mid-beat
+  and a 3/4 ↔ 4/4 switch while running; a tap run re-phasing onto the hand;
+  the CLICK flash in step with the sound; the click still absent from a
+  take; and stop/start with two tabs open.
 
 ## Roadmap
 
@@ -177,6 +189,21 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-021** · raised `2026-0731-1301-metronome-count-in` · closed 2026-12-01, 2026-1201-1856-n021-engine-beat-clock
+  The beat clock moved into the engine (`audio/metronome.go`): the callback
+  counts samples to the next beat and starts each click on its exact frame,
+  mid-block, keeping the fractional beat length so nothing drifts. Tempo
+  edits keep the beat's phase; tap tempo re-phases. New `POST
+  /api/metronome` takes partial updates (`on`/`bpm`/`beats`/`rephase`),
+  serialized by `metroMu` and pushed to every tab as `t:"metro"` ctl events;
+  meter frames carry `{beat,pos,per,next}` so tabs aim the CLICK flash and
+  heal a missed on/off. One console-wide metronome now: it survives a
+  reload and runs with no tab open. Saved tempo/meter load into the engine
+  at startup and the page renders from it. Count-ins still use
+  `/api/click`. Tests: `TestMetronomeSpacingIsSampleExact` (mutation-checked),
+  tempo change, rephase, stop/restart, pos, clamps, race; `TestMetroChanges`,
+  `TestInitMetronome`, `TestMetroKeyRendersEngineState`. Headless Chrome:
+  two tabs in step, concurrent edits both stick, flash timing within ~3 ms.
 - **N-039** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1835-n039-network-exposure
   Decided by the user: loopback by default, all three file sources
   folder-only. `httpAddr` defaults to `127.0.0.1:8000` (and in the tracked

@@ -30,7 +30,7 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (Closed, Non-goals, or a move between the three).
 - Open, Validate and Roadmap each stay in ID order.
 
-**Next ID:** N-060
+**Next ID:** N-061
 
 ## Open
 
@@ -39,20 +39,13 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   `tour.seen` is one global flag, which the doc judged right for now.
   Contingent.
 
-- **N-057** · raised `2026-1201-1856-n021-engine-beat-clock` · value low
-  With the beat clock now in the engine (N-021), the record count-in could
-  start the take on the running metronome's next downbeat instead of a
-  browser-timed bar from the REC press, so a take begins on the grid the
-  player hears. Today, while the metronome runs, the count-in just waits a
-  bar of setTimeout and posts `record/start`, out of phase with the click.
-
-- **N-059** · raised `2026-1201-1907-n058-tutorial-demo-in-beats` · value low
-  The tutorial's count-in and Listen demo now share the metronome's tempo
-  (N-058) but not its phase: while the metronome runs, `countIn()` skips
-  its own clicks and waits a bar of setTimeout from the button press, and
-  the demo's steps then fall at an arbitrary offset from the engine's
-  clicks. Same gap as N-057 for the record count-in; both could start on
-  the next downbeat from the meter frames' `{beat,pos,per,next}`.
+- **N-060** · raised `2026-1201-1933-n059-n057-countin-on-metronome-grid` · value low
+  Count-ins on the metronome's grid (N-059) plan from the one frame read at
+  the press. A BPM edit, meter change or tap re-phase during the count-in
+  moves the engine's beats but not the browser's timers, so the take or
+  demo starts off the bar line; the Listen demo is not re-anchored as it
+  plays either. Could target an engine beat number (`beat`) and re-aim the
+  remaining timers on each frame, as the CLICK flash does.
 
 ## Validate
 
@@ -117,7 +110,9 @@ defect.
   240–300 bpm under load (a SoundFont song playing); a BPM edit mid-beat
   and a 3/4 ↔ 4/4 switch while running; a tap run re-phasing onto the hand;
   the CLICK flash in step with the sound; the click still absent from a
-  take; and stop/start with two tabs open.
+  take; and stop/start with two tabs open. Also (N-059, N-057): with the
+  metronome running, a REC take, a lesson Start and the Listen demo all
+  begin on a downbeat, and the demo's notes sit on the clicks.
 
 ## Roadmap
 
@@ -185,6 +180,21 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-059** · raised `2026-1201-1907-n058-tutorial-demo-in-beats` · closed 2026-12-01, 2026-1201-1933-n059-n057-countin-on-metronome-grid
+  While the metronome runs, the tutorial count-in ends on one of its bar
+  lines: the first at least half a bar from the press (the old one-bar
+  count-in snapped to the nearest bar line, ½–1½ bars), projected from the
+  latest meter frame (`next`, `pos`, `per`, plus a new `bpm`, the engine's
+  clamped tempo). The Listen demo then starts on a downbeat at the engine's
+  beat length, so its whole-beat steps land on the clicks. Shared
+  `countInPlan`/`runCountIn` with REC; metronome off or no frame within
+  500 ms keeps the old one bar from the press. Test:
+  `TestMetroFrameCarriesTempo`. Headless Chrome against a fake engine:
+  starts within 9 ms of a bar line, demo notes within 7 ms of a beat.
+- **N-057** · raised `2026-1201-1856-n021-engine-beat-clock` · closed 2026-12-01, 2026-1201-1933-n059-n057-countin-on-metronome-grid
+  Same change as N-059: the REC count-in uses the shared plan, so with the
+  metronome running the take starts on a bar line. Stopping the metronome
+  mid count-in has the browser click the remaining beats on the same grid.
 - **N-046** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1924-n046-polysynth-phasor
   Each partial is a phasor rotated by a fixed step per sample (one complex
   multiply) instead of a `math.Sin`; works for inharmonic ratios, so no

@@ -158,12 +158,14 @@ func Start(cfg *config.Config, engine *audio.Engine, st *store.Store) error {
 // the frame says when the next beat is due and the tab schedules the flash
 // itself; each frame re-aims that timer.
 //
-// The record and tutorial count-ins use the same frame to land on the
-// running metronome's bar line (N-057, N-059): from the next beat's time
-// and bar position they project the beats after it, and that projection
-// needs the beat length. BPM is the engine's tempo, already clamped, rather
-// than the tab's BPM input, which can hold a half-typed value ("1" on the
-// way to "110") the engine never received.
+// The record and tutorial count-ins, and the Listen demo, use the same
+// frames to land on the running metronome's beats (N-057, N-059): `beat`
+// is the 0-based index of the next click (a downbeat when beat % per == 0),
+// and from its time they project the beats after it, re-anchoring on every
+// frame so a tempo change or re-phase moves them too (N-060). The
+// projection needs the beat length. BPM is the engine's tempo, already
+// clamped, rather than the tab's BPM input, which can hold a half-typed
+// value ("1" on the way to "110") the engine never received.
 type metroInfo struct {
 	Beat uint64  `json:"beat"` // beats sounded this run; 0 = not started yet
 	Pos  int     `json:"pos"`  // bar position of the next beat; 0 = accent

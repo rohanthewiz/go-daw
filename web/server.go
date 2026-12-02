@@ -83,8 +83,14 @@ func Start(cfg *config.Config, engine *audio.Engine, st *store.Store) error {
 		MaxRequestBodySize: maxRequestBody,
 	})
 	// recoverPanics first so it wraps everything after it, including the
-	// origin check and request logging.
-	s.Use(recoverPanics, sameOriginWrites, rweb.RequestInfo)
+	// origin check and request logging. The loopback Host check (N-039)
+	// joins only when the bind address is local-only; see loopbackHostOnly.
+	mw := []rweb.Handler{recoverPanics}
+	if bindsLoopbackOnly(cfg.HTTPAddr) {
+		mw = append(mw, loopbackHostOnly)
+	}
+	mw = append(mw, sameOriginWrites, rweb.RequestInfo)
+	s.Use(mw...)
 
 	// Pages & assets
 	s.Get("/", srv.pageHandler)
@@ -103,6 +109,7 @@ func Start(cfg *config.Config, engine *audio.Engine, st *store.Store) error {
 	api.Post("/tutorial/pass", srv.tutorialPassHandler)
 	api.Get("/soundfonts", srv.soundfontsHandler)
 	api.Get("/midifiles", srv.midiFilesHandler)
+	api.Get("/wavfiles", srv.wavFilesHandler)
 	api.Post("/channel/:id/param", srv.channelParamHandler)
 	api.Post("/channel/:id/source", srv.channelSourceHandler)
 	api.Post("/channel/:id/source-param", srv.sourceParamHandler)
@@ -125,7 +132,16 @@ func Start(cfg *config.Config, engine *audio.Engine, st *store.Store) error {
 
 	go srv.meterLoop()
 
-	logger.Info("Web UI listening", "addr", cfg.HTTPAddr)
+	// Say who can reach the console (N-039). There's no login, so LAN mode
+	// means every machine on the network can drive it. That is worth a
+	// warning, since it is either deliberate (a tablet control surface) or a
+	// config mistake.
+	if bindsLoopbackOnly(cfg.HTTPAddr) {
+		logger.Info("Web UI listening (this computer only)", "addr", cfg.HTTPAddr,
+			"lan", "start with -addr :8000 to use a tablet or another machine as a control surface")
+	} else {
+		logger.WarnF("Web UI listening on %s: any machine on the network can control the console (no login). Use -addr 127.0.0.1:8000 to keep it local.", cfg.HTTPAddr)
+	}
 	return s.Run()
 }
 

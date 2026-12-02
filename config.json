@@ -4,7 +4,7 @@
   "sampleRate": 48000,
   "blockSize": 256,
   "duplex": true,
-  "httpAddr": ":8000",
+  "httpAddr": "127.0.0.1:8000",
   "dbPath": "godaw.db",
   "recordingsDir": "recordings",
   "pluginsDir": "plugins"

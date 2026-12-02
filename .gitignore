@@ -3,3 +3,5 @@ godaw.db*
 recordings/
 plugins/*.so
 soundbanks/*.sf2
+samples/*.wav
+samples/*.WAV

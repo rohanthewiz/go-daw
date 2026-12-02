@@ -487,14 +487,8 @@
       return;
     }
 
-    if (el.dataset && el.dataset.role === "wav-load") {
-      var id2 = el.dataset.id;
-      var path = document.querySelector('input[data-role="wav-path"][data-id="' + id2 + '"]').value.trim();
-      if (!path) return;
-      post("/api/channel/" + id2 + "/source", { type: "wav", path: path }).then(function (r) {
-        if (r.ok) location.reload();
-      });
-    }
+    // (The WAV path box and its Load button are gone: N-039 made the WAV
+    // source a select over samples/ and recordings/, handled on "change".)
   });
 
   document.addEventListener("change", function (e) {
@@ -504,8 +498,15 @@
     if (el.dataset.role === "source-select") {
       var id = el.dataset.id, type = el.value;
       showSourceRows(id, type);
-      if (type === "wav") return; // wait for the Load button with a path
       var body = { type: type };
+      if (type === "wav") {
+        // Immediate install like sfont/midi (N-039): the wav option is
+        // disabled unless samples/ or recordings/ holds a WAV, so the file
+        // select has a value; the first file is loaded and can be changed.
+        var wSel = document.querySelector('select[data-role="wav-file"][data-id="' + id + '"]');
+        if (!wSel || !wSel.value) return;
+        body.path = wSel.value;
+      }
       if (type === "sfont") {
         // The bank select always has a value (the option is disabled when no
         // banks exist), so the source can install immediately on selection.
@@ -555,6 +556,18 @@
         drumKit: sfKit ? parseInt(sfKit.value, 10) : 0,
         fxOff: sfFx ? !sfFx.checked : false, // N-015: the bank FX choice survives too
       }).then(function (r) { if (r.ok) location.reload(); });
+    }
+    // WAV file switch rebuilds the source (a new file to decode), the
+    // sfont-bank pattern. Only meaningful while the channel is on wav: the
+    // row is hidden otherwise, but guard anyway so a stray change can't
+    // swap an sfont channel to WAV behind the source select's back.
+    if (el.dataset.role === "wav-file") {
+      var wId = el.dataset.id;
+      var wSrc = document.querySelector('select[data-role="source-select"][data-id="' + wId + '"]');
+      if (wSrc && wSrc.value === "wav") {
+        post("/api/channel/" + wId + "/source", { type: "wav", path: el.value })
+          .then(function (r) { if (r.ok) location.reload(); });
+      }
     }
     // Synth preset switch is live like sfont-program: it rides the synth's
     // event ring and applies to the next note struck, so no rebuild/reload.

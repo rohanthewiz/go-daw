@@ -23,17 +23,24 @@ type Config struct {
 	SampleRate    int    `json:"sampleRate"`    // engine rate in Hz; sources are resampled to this at load
 	BlockSize     int    `json:"blockSize"`     // preferred period size in frames (~5.3ms at 256/48k)
 	Duplex        bool   `json:"duplex"`        // true = capture + playback; false = playback only
-	HTTPAddr      string `json:"httpAddr"`      // web UI listen address
+	HTTPAddr      string `json:"httpAddr"`      // web UI listen address; loopback by default (N-039)
 	DBPath        string `json:"dbPath"`        // bytdb scene store file
 	RecordingsDir string `json:"recordingsDir"` // bounced WAVs land here
 	PluginsDir    string `json:"pluginsDir"`    // *.so audio modules are loaded from here
 	SoundbanksDir string `json:"soundbanksDir"` // *.sf2 SoundFont banks offered in the UI
 	MidiDir       string `json:"midiDir"`       // *.mid song files offered in the UI
+	SamplesDir    string `json:"samplesDir"`    // *.wav files offered in the UI (with recordingsDir)
 }
 
 // defaults returns the baseline config. 48kHz/256-frame blocks is the sweet
 // spot on CoreAudio: low enough latency for live monitoring, large enough to
 // keep the per-block DSP overhead negligible.
+//
+// HTTPAddr binds loopback only (N-039). The console has no login, so on
+// ":8000" any machine on the LAN could drive it: blast the speakers, start
+// recordings, delete scenes. Using a tablet or a second machine as a
+// control surface is an explicit opt-in: -addr :8000, or "httpAddr" in
+// config.json.
 func defaults() Config {
 	return Config{
 		ChannelCount:  8,
@@ -41,12 +48,13 @@ func defaults() Config {
 		SampleRate:    48000,
 		BlockSize:     256,
 		Duplex:        true,
-		HTTPAddr:      ":8000",
+		HTTPAddr:      "127.0.0.1:8000",
 		DBPath:        "godaw.db",
 		RecordingsDir: "recordings",
 		PluginsDir:    "plugins",
 		SoundbanksDir: "soundbanks",
 		MidiDir:       "midifiles",
+		SamplesDir:    "samples",
 	}
 }
 
@@ -61,7 +69,7 @@ func Load() (*Config, error) {
 	// "flag not given" (keep file/default value) from "flag given".
 	configPath := flag.String("config", "config.json", "path to JSON config file")
 	channels := flag.Int("channels", 0, "number of mixer channels (overrides config)")
-	addr := flag.String("addr", "", "HTTP listen address (overrides config)")
+	addr := flag.String("addr", "", "HTTP listen address (overrides config); :8000 opens the UI to the LAN")
 	sampleRate := flag.Int("sr", 0, "sample rate in Hz (overrides config)")
 	blockSize := flag.Int("block", 0, "block size in frames (overrides config)")
 	noInput := flag.Bool("no-input", false, "disable audio capture (playback only)")

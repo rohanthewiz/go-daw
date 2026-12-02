@@ -60,8 +60,18 @@ type Engine struct {
 // NewEngine builds the console and scratch buffers. Device init happens in
 // Start so construction can't trigger a mic-permission prompt.
 func NewEngine(cfg *config.Config) *Engine {
+	con := mixer.NewConsole(cfg.ChannelCount, cfg.GroupCount, float64(cfg.SampleRate), maxBlock)
+	// File-backed sources may only come from the folders the UI lists
+	// (N-039). Set here, the app's only Console constructor, so no wiring
+	// path can forget it. Recordings are a WAV root so a bounce can be
+	// played back on a channel.
+	con.Dirs = &mixer.SourceDirs{
+		Wav:   []string{cfg.SamplesDir, cfg.RecordingsDir},
+		Banks: cfg.SoundbanksDir,
+		Midi:  cfg.MidiDir,
+	}
 	return &Engine{
-		Console:    mixer.NewConsole(cfg.ChannelCount, cfg.GroupCount, float64(cfg.SampleRate), maxBlock),
+		Console:    con,
 		cfg:        cfg,
 		click:      newClickGen(float64(cfg.SampleRate)),
 		outScratch: make([]float32, maxBlock*2),

@@ -582,8 +582,9 @@ var builtin = []Step{
 		Title:   "That's the console",
 		Body: "A good first session: put the metronome on, pick an instrument on the " +
 			"piano channel, run lesson 1, then hit REC and keep the take. Recordings land " +
-			"in the recordings folder as WAV; drop .sf2 banks into soundbanks and .mid " +
-			"files into midifiles and they appear in the selectors on the next reload.",
+			"in the recordings folder as WAV; drop .sf2 banks into soundbanks, .mid files " +
+			"into midifiles and .wav files into samples and they appear in the selectors " +
+			"on the next reload.",
 		Tip: "Press Tour in the transport bar to run this again whenever you want.",
 	},
 }

@@ -7,6 +7,15 @@
     "created": "2026-07-31T07:48:20.682622-05:00"
   },
   {
+    "id": "5086ee53aabea4ab",
+    "title": "N-039 Decide network exposure. `httpAddr` defaults to `:8000` (al…",
+    "prompt": "Next list item N-039 (ai_docs/todo/next-list.md):\n\nDecide network exposure. `httpAddr` defaults to `:8000` (all\ninterfaces), and source endpoints accept any filesystem path (`wav`,\n`sfont`, `midi`). The reliability pass added a same-origin check on POSTs\n(blocks drive-by web pages) and regular-file/size checks on WAVs, but any\nmachine on the LAN can still drive the console and point it at any\nreadable file. Options: default to `127.0.0.1` (breaks a tablet used as a\ncontrol surface), and/or restrict source paths to the configured\nsoundbanks/midifiles/recordings dirs. A product decision, not a fix.",
+    "done": true,
+    "created": "2026-12-01T18:21:02.477993-06:00",
+    "doneAt": "2026-12-01T18:21:02.480824-06:00",
+    "value": "medium"
+  },
+  {
     "id": "d87748e8046b72ff",
     "title": "N-003 More waveform/timbre presets for `PolySynth` (still a fixed…",
     "prompt": "Next list item N-003 (ai_docs/todo/next-list.md):\n\nMore waveform/timbre presets for `PolySynth` (still a fixed four-harmonic\nadditive tone, `audio/source/polysynth.go`). Partly overtaken: the SoundFont\nsource (`sfont`) now gives 128 GM programs, so this only matters for the\nzero-asset synth.",

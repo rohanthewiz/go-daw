@@ -2,8 +2,10 @@ package web
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"runtime/debug"
+	"strings"
 
 	"github.com/rohanthewiz/logger"
 	"github.com/rohanthewiz/rweb"
@@ -67,6 +69,66 @@ func sameOriginWrites(ctx rweb.Context) error {
 		if err != nil || u.Host != req.Header("Host") {
 			return ctx.WriteError(serr.New("cross-origin request refused", "origin", origin), 403)
 		}
+	}
+	return ctx.Next()
+}
+
+// bindsLoopbackOnly reports whether a listen address accepts connections
+// from this machine only: an explicit loopback IP ("127.0.0.1:8000",
+// "[::1]:8000") or "localhost". An empty host (":8000"), "0.0.0.0" or a LAN
+// IP means other machines can connect. An unparseable address counts as not
+// loopback, so the caller takes the more cautious, LAN-mode path.
+func bindsLoopbackOnly(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// isLoopbackHost reports whether a Host header value names this machine:
+// "localhost" or a loopback IP, with or without a port. Anything else,
+// including an empty header, is not.
+func isLoopbackHost(hostHeader string) bool {
+	host := hostHeader
+	if h, _, err := net.SplitHostPort(hostHeader); err == nil {
+		host = h
+	}
+	// A bare IPv6 literal without a port keeps its brackets ("[::1]").
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// loopbackHostOnly refuses any request whose Host header isn't a loopback
+// name. Installed only when the server binds loopback (N-039).
+//
+// Binding 127.0.0.1 keeps other machines out, but not a page in this
+// machine's own browser, via DNS rebinding: evil.example first resolves to
+// the attacker, then to 127.0.0.1, and the page's requests reach the
+// console as same-origin. Origin and Host both read "evil.example:8000", so
+// sameOriginWrites (which compares the two) lets them through. A rebinding
+// page cannot change the Host header, though: the browser fills it from
+// the URL. So when the server is local-only, requiring a loopback Host
+// closes the hole for reads (GET /api/state) as well as writes.
+//
+//	browser tab at http://evil.example:8000  ──►  127.0.0.1:8000
+//	   Host: evil.example:8000                   refused here (403)
+//	browser tab at http://localhost:8000     ──►  127.0.0.1:8000
+//	   Host: localhost:8000                      allowed
+//
+// In LAN mode (":8000") this check is off. There the Host is whatever name
+// or IP the tablet used, which can't be listed ahead of time.
+func loopbackHostOnly(ctx rweb.Context) error {
+	if !isLoopbackHost(ctx.Request().Header("Host")) {
+		return ctx.WriteError(serr.New("host not allowed: this console only answers to localhost (start with -addr :8000 for LAN access)"), 403)
 	}
 	return ctx.Next()
 }

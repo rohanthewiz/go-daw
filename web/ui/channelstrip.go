@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,7 @@ type ChannelStrip struct {
 	Duplex      bool
 	Soundbanks  []string // .sf2 paths for the sfont source selector
 	MidiFiles   []string // .mid paths for the midi source selector
+	WavFiles    []string // .wav paths (samples, then recordings) for the wav selector
 }
 
 // Render satisfies element.Component.
@@ -219,6 +221,15 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 					if opt == "midi" && (len(cs.Soundbanks) == 0 || len(cs.MidiFiles) == 0) {
 						attrs = append(attrs, "disabled", "disabled")
 					}
+					// wav plays only files from samples/ or recordings/
+					// (N-039), so with neither holding a WAV there is nothing
+					// to pick. Same disable-to-advertise reasoning. The
+					// current source is never disabled, though: a channel
+					// still playing a WAV whose file was since removed must
+					// not show a greyed-out selection.
+					if opt == "wav" && len(cs.WavFiles) == 0 && srcType != "wav" {
+						attrs = append(attrs, "disabled", "disabled")
+					}
 					b.Option(attrs...).T(opt)
 				}
 			}),
@@ -354,10 +365,22 @@ func (cs ChannelStrip) renderSource(b *element.Builder) (x any) {
 			toggle(b, "src", ch.ID, "midi.loop", "Loop", midiLoop),
 			toggle(b, "src", ch.ID, "midi.fx", "FX", midiFX), // as sfont.fx
 		),
+		// WAV picker (N-039): a select over samples/ and recordings/
+		// instead of the old free-text path box. The server only loads WAVs
+		// from those folders, so offering exactly that list keeps the UI
+		// honest, and a change rebuilds the source like the bank/song selects.
 		b.DivClass("src-wav", "data-id", id).R(
-			b.Input("type", "text", "placeholder", "path/to/file.wav",
-				"data-role", "wav-path", "data-id", id, "value", esc(wavPath)).R(),
-			b.Button("data-role", "wav-load", "data-id", id).T("Load"),
+			b.Select("data-role", "wav-file", "data-id", id, "title", "WAV file (samples or recordings folder)").R(
+				b.Wrap(func() {
+					for _, o := range wavOptions(cs.WavFiles, wavPath) {
+						attrs := []string{"value", esc(o)}
+						if o == wavPath {
+							attrs = append(attrs, "selected", "selected")
+						}
+						b.Option(attrs...).T(esc(wavLabel(o)))
+					}
+				}),
+			),
 		),
 	)
 	return
@@ -462,4 +485,30 @@ func modSlider(b *element.Builder, chID int, modName string, modIdx int, mid uin
 		b.SpanClass("readout").T(readoutText(value, spec.ID)),
 	)
 	return
+}
+
+// wavOptions is the WAV select's option list: the scanned files, plus the
+// channel's current WAV when it is no longer on disk (deleted or renamed
+// after it was loaded; the decoded audio is still in memory and playing).
+// Without that extra entry the select would show some other file as
+// selected while this one plays.
+func wavOptions(files []string, current string) []string {
+	if current == "" {
+		return files
+	}
+	for _, f := range files {
+		if f == current {
+			return files
+		}
+	}
+	return append([]string{current}, files...)
+}
+
+// wavLabel names a WAV by its folder and file ("samples/kick.wav",
+// "recordings/bounce-20260729-140901.wav"). Unlike banks and songs, WAVs
+// come from two folders, so the folder is part of the name. Only the last
+// folder segment is used, so an absolute samplesDir in config.json doesn't
+// fill the select with a long path.
+func wavLabel(path string) string {
+	return filepath.Base(filepath.Dir(path)) + "/" + filepath.Base(path)
 }

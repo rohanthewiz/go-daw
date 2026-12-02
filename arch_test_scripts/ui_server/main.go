@@ -61,9 +61,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	// config.json binds :8000 on every interface, which is both the address
-	// a real instance is likely using and wider than a test harness needs.
-	// Use loopback on a side port unless -addr was given explicitly.
+	// config.json binds 127.0.0.1:8000, the address a real instance is
+	// likely using (and a user may override it to :8000, wider than a test
+	// harness needs). Use loopback on a side port unless -addr was given
+	// explicitly.
 	addrGiven := false
 	flag.Visit(func(f *flag.Flag) { addrGiven = addrGiven || f.Name == "addr" })
 	if !addrGiven {

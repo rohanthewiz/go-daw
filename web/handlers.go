@@ -75,6 +75,7 @@ func (srv *Server) pageHandler(ctx rweb.Context) error {
 		Duplex:     srv.engine.Duplex,
 		Soundbanks: srv.listSoundbanks(),
 		MidiFiles:  srv.listMidiFiles(),
+		WavFiles:   srv.listWavFiles(),
 		MetroBPM:   srv.setting("metro.bpm", "120"),
 		MetroBeats: srv.setting("metro.beats", "4"),
 		// Default on: the count-in is the pedagogically safer choice, so a
@@ -135,6 +136,43 @@ func (srv *Server) listMidiFiles() (files []string) {
 // midiFilesHandler exposes the song list to the client.
 func (srv *Server) midiFilesHandler(ctx rweb.Context) error {
 	return ctx.WriteJSON(srv.listMidiFiles())
+}
+
+// listWavFiles scans the samples folder, then the recordings folder, for
+// .wav files: the same two roots mixer.SourceDirs allows (N-039), so every
+// file offered can be loaded and nothing else can. Samples come first
+// because they are what a user deliberately put there; bounces follow in
+// name (= timestamp) order. Same per-render scan as the other lists.
+//
+// A missing folder is the normal state (samples/ until the user adds one,
+// recordings/ until the first take), so unlike the bank scan it is not
+// logged: that would be an error line on every page load.
+func (srv *Server) listWavFiles() (files []string) {
+	for _, dir := range []string{srv.cfg.SamplesDir, srv.cfg.RecordingsDir} {
+		if dir == "" {
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				logger.LogErr(serr.Wrap(err, "dir", dir), "msg", "scanning wav files; skipping folder")
+			}
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".wav") {
+				continue
+			}
+			files = append(files, filepath.Join(dir, e.Name()))
+		}
+	}
+	return files
+}
+
+// wavFilesHandler exposes the WAV list to the client, like the bank and song
+// lists.
+func (srv *Server) wavFilesHandler(ctx rweb.Context) error {
+	return ctx.WriteJSON(srv.listWavFiles())
 }
 
 func (srv *Server) stateHandler(ctx rweb.Context) error {

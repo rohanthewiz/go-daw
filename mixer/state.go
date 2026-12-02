@@ -29,6 +29,13 @@ type Console struct {
 	// reconstruct "live" sources.
 	LiveFeed *source.LiveFeed
 
+	// Dirs confines wav/sfont/midi paths to the configured folders (N-039).
+	// Checked in SetChannelSource, the one door that the live source API,
+	// scene recall and startup defaults all go through. nil = unrestricted
+	// (bare test consoles); audio.NewEngine always sets it. Written once at
+	// construction, before any request can arrive, so it needs no lock.
+	Dirs *SourceDirs
+
 	// recallMu serializes scene recalls (control plane only; the audio
 	// thread never touches it). Each recall is many independent writes, so
 	// two overlapping recalls (a double-clicked Recall, two tabs) would
@@ -459,6 +466,11 @@ func (c *Console) SetChannelSource(ch *Channel, ss SourceState) error {
 	// only clamp values that are set. A level is set when LevelSet says so
 	// (0 dBFS is then a real 0) or when it is nonzero; zero still means
 	// "unset" for FreqHz, which has no meaningful 0.
+	// Path policy first: refuse before any loader opens or stats the file,
+	// so a disallowed path can't even reveal whether it exists.
+	if err := c.Dirs.checkSource(ss); err != nil {
+		return serr.Wrap(err, "channel", itoa(ch.ID))
+	}
 	hasLevel := ss.levelGiven()
 	if hasLevel {
 		ss.LevelDB = ClampSourceLevel(ss.LevelDB)

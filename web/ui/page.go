@@ -15,6 +15,7 @@ type PageData struct {
 	Duplex     bool
 	Soundbanks []string // .sf2 paths offered in each channel's sfont selector
 	MidiFiles  []string // .mid paths offered in each channel's midi selector
+	WavFiles   []string // .wav paths (samples, then recordings) for the wav selector
 	MetroBPM   string   // persisted metronome tempo, already validated/defaulted
 	MetroBeats string   // persisted beats-per-bar, already validated/defaulted
 	TutCountIn bool     // persisted tutorial count-in preference (default on)
@@ -57,6 +58,7 @@ func MixerPage(d PageData) string {
 								Duplex:      d.Duplex,
 								Soundbanks:  d.Soundbanks,
 								MidiFiles:   d.MidiFiles,
+								WavFiles:    d.WavFiles,
 							})
 						}
 					}),

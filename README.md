@@ -17,7 +17,7 @@ A web-controlled digital audio workstation / mixing console in Go for macOS.
 
 - **Configurable channel count** (`config.json` or `-channels N`), plus group buses and a master bus with an always-on safety limiter.
 - **Per-channel strip**: input gain, constant-power L/R pan, noise gate (hysteresis + attack/hold/release), high-pass and low-pass filters, 3 parametric EQ bands (RBJ biquads), compressor/limiter (soft knee, ratio ≥ 20 acts as a limiter), reverb with configurable pre-delay (Schroeder/Freeverb topology), mute, and **solo** (AFL: the speakers play only the soloed channels from a solo bus with its own safety limiter, while the mix, meters and recordings carry on unchanged; a lit SOLO key in the top bar clears them all).
-- **Sources per channel** (the strip's **Src** select): live capture (full duplex), WAV file playback (16/24-bit PCM + float, auto-resampled), a test oscillator, the additive synth (eight presets, see below), a SoundFont instrument (any `soundbanks/*.sf2` bank: 128 GM programs, plus drum mode with the bank's own kits), or a MIDI song player (`midifiles/*.mid` rendered through a bank, with play/pause/stop, a seek bar that chases program and controller state to the new spot, and a loop switch that applies to the song already playing). Both bank sources have an **FX** key for the bank's own reverb and chorus, on by default, off when the strip's reverb should be the only room.
+- **Sources per channel** (the strip's **Src** select): live capture (full duplex), WAV file playback (`samples/*.wav` or a bounce from `recordings/`; 16/24-bit PCM + float, auto-resampled), a test oscillator, the additive synth (eight presets, see below), a SoundFont instrument (any `soundbanks/*.sf2` bank: 128 GM programs, plus drum mode with the bank's own kits), or a MIDI song player (`midifiles/*.mid` rendered through a bank, with play/pause/stop, a seek bar that chases program and controller state to the new spot, and a loop switch that applies to the song already playing). Both bank sources have an **FX** key for the bank's own reverb and chorus, on by default, off when the strip's reverb should be the only room.
 - **Audio module plugins**: builtin registry (tremolo, delay) plus external Go plugins loaded from `plugins/*.so`. Parameter UIs are auto-generated from module metadata.
 - **Grouping**: route any channel to a group bus (group gain/mute) or direct to master.
 - **Digital memory**: named scenes snapshot the entire console to bytdb (pure-Go embedded DB); recall live without stopping audio. Plus master-bus recording to `recordings/*.wav`.
@@ -62,10 +62,28 @@ go build -o godaw .
 ./godaw                      # open http://localhost:8000
 ./godaw -channels 12         # more channels
 ./godaw -no-input            # playback-only (skip mic capture)
-./godaw -addr :9000 -sr 44100 -block 512
+./godaw -addr :8000          # open the UI to the LAN (tablet as control surface)
+./godaw -addr 127.0.0.1:9000 -sr 44100 -block 512
 ```
 
 Defaults live in `config.json`; flags override the file.
+
+### Network exposure
+
+The console has no login, so by default it listens on `127.0.0.1:8000` and
+only this computer can reach it. To use a tablet or a second machine as a
+control surface, start with `-addr :8000` (or set `"httpAddr": ":8000"` in
+`config.json`). Every device on the network can then drive the console, and
+startup logs a warning saying so. While bound to loopback, requests whose
+`Host` header isn't `localhost` or a loopback IP are refused, which stops a
+web page from reaching the console through DNS rebinding.
+
+In either mode, file-backed sources load only from their folders: WAVs from
+`samples/` and `recordings/`, SoundFont banks from `soundbanks/`, MIDI songs
+from `midifiles/` (`samplesDir`, `recordingsDir`, `soundbanksDir`, `midiDir`
+in `config.json`). The UI offers those folders' files in its selectors; a
+request or a recalled scene naming a file elsewhere is refused, and the
+channel stays silent with a warning.
 
 ### Microphone permission
 
@@ -213,7 +231,9 @@ a block through each.
 - **Input validation at the edges**: strip, source and module parameters
   are clamped server-side (live API and scene recall alike), WAV headers
   are validated before decoding, a recover middleware turns a handler
-  panic into a 500, and cross-origin POSTs are refused.
+  panic into a 500, and cross-origin POSTs are refused. Source files load
+  only from the configured folders, and the default bind is loopback (see
+  [Network exposure](#network-exposure)).
 - **Scenes** are single JSON documents in one bytdb table (no FKs); save is
   an upsert, recall applies through the same atomic cells the UI uses.
 

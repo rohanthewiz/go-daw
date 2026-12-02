@@ -619,8 +619,10 @@ input[type="range"]::-moz-range-track
     display block
 
 // Bank + instrument selects stack vertically: GM program names are long, and
-// a full-width row keeps them readable inside a narrow strip.
-.src-sfont, .src-midi
+// a full-width row keeps them readable inside a narrow strip. The WAV select
+// (N-039) gets the same full-width treatment: "recordings/bounce-…" labels
+// are long too.
+.src-sfont, .src-midi, .src-wav
   select
     display block
     width 100%
@@ -664,11 +666,6 @@ input.midi-seek
     border-radius 2px
     border 1px solid #05060a
     background linear-gradient(to bottom, #fafafa, #cfd0d4 40%, #7e8087 52%, #b7b8bd 64%, #e8e9ec)
-
-.src-wav
-  input[type="text"]
-    width 100%
-    margin-bottom 3px
 
 // ---- modules ---------------------------------------------------------------
 .mod

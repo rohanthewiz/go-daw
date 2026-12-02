@@ -16,8 +16,9 @@ type PageData struct {
 	Soundbanks []string // .sf2 paths offered in each channel's sfont selector
 	MidiFiles  []string // .mid paths offered in each channel's midi selector
 	WavFiles   []string // .wav paths (samples, then recordings) for the wav selector
-	MetroBPM   string   // persisted metronome tempo, already validated/defaulted
-	MetroBeats string   // persisted beats-per-bar, already validated/defaulted
+	MetroOn    bool     // the engine's metronome is running (N-021)
+	MetroBPM   string   // metronome tempo, from the engine (loaded from settings at startup)
+	MetroBeats string   // beats-per-bar, from the engine, always an offered meter
 	TutCountIn bool     // persisted tutorial count-in preference (default on)
 	TourSeen   bool     // true once the getting-started tour has been finished or dismissed
 }
@@ -39,9 +40,10 @@ func MixerPage(d PageData) string {
 		),
 		b.Body().R(
 			element.RenderComponents(b, TransportBar{
-				Recording: d.Recording,
-				Scenes:    d.Scenes,
+				Recording:  d.Recording,
+				Scenes:     d.Scenes,
 				Duplex:     d.Duplex,
+				MetroOn:    d.MetroOn,
 				MetroBPM:   d.MetroBPM,
 				MetroBeats: d.MetroBeats,
 				Soloing:    d.Console.AnySolo(),

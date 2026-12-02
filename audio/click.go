@@ -36,6 +36,11 @@ const (
 type clickGen struct {
 	pending atomic.Int32 // clickNone / clickTick / clickAccent mailbox
 
+	// metro is the engine-side beat clock (N-021). It decides *when* a
+	// click starts, to the frame; this type still makes the sound. One-off
+	// clicks (count-ins) keep using pending.
+	metro metroClock
+
 	phase     float64 // 0..1 cycle position within the burst
 	inc       float64 // per-sample phase increment for the burst's pitch
 	amp       float64 // current envelope level, decays toward zero
@@ -50,10 +55,12 @@ type clickGen struct {
 // keeps the tail click-free without a separate release stage.
 func newClickGen(sampleRate float64) *clickGen {
 	n := clickSeconds * sampleRate
-	return &clickGen{
+	c := &clickGen{
 		decay:      math.Exp(math.Log(0.001) / n),
 		sampleRate: sampleRate,
 	}
+	c.metro.init(sampleRate)
+	return c
 }
 
 // Trigger queues one click. Control plane; wait-free for the audio thread.
@@ -68,27 +75,68 @@ func (c *clickGen) Trigger(accent bool) {
 }
 
 // Render mixes the click into an interleaved stereo buffer of n frames.
-// Audio thread only. A pending trigger (re)starts the burst at phase zero;
-// retrigger-during-decay just restarts, which is inaudible at click length.
+// Audio thread only.
+//
+// Two things start a burst. A one-off trigger (pending) starts it at the
+// block's first frame: those come from the browser's count-ins, whose timing
+// is already only as good as setTimeout, so a block of latency adds nothing.
+// The beat clock starts it on the exact frame each beat falls on, splitting
+// the block around it:
+//
+//	frames 0 ──── at₁ ──────── at₂ ──── n
+//	       mix(old tail) │ mix(beat 1) │ mix(beat 2)
+//
+// A new burst simply replaces one still decaying, which is inaudible at
+// click length and can only happen above any musical tempo anyway.
 //
 // The output is clamped per sample: this runs after the master limiter (so
 // clicks stay out of recordings), which means nothing downstream will catch
-// an overshoot — the click bounds its own sum with the program material.
+// an overshoot. The click bounds its own sum with the program material.
 func (c *clickGen) Render(out []float32, n int) {
 	if p := c.pending.Swap(clickNone); p != clickNone {
-		hz, amp := clickTickHz, clickTickAmp
-		if p == clickAccent {
-			hz, amp = clickAccentHz, clickAccentAmp
+		c.startBurst(p == clickAccent)
+	}
+
+	pos := 0
+	if m := &c.metro; m.sync() {
+		// Every beat that falls inside this block. toNext is measured from
+		// the block's first frame; the first frame at or after a fractional
+		// beat time is its ceiling. at == n is legal: the burst is armed
+		// now and its first sample lands on frame 0 of the next block,
+		// which is exactly where that beat belongs.
+		for m.toNext < float64(n) {
+			at := int(math.Ceil(m.toNext))
+			if at < pos {
+				at = pos // a beat already due (toNext ≤ 0) sounds at once
+			}
+			c.mix(out, pos, at)
+			c.startBurst(m.barPos() == 0)
+			pos = at
+			m.beat++
+			m.toNext += m.spb
 		}
-		c.phase = 0
-		c.inc = hz / c.sampleRate
-		c.amp = amp
-		c.remaining = int(clickSeconds * c.sampleRate)
+		m.toNext -= float64(n)
+		m.publish()
 	}
-	if c.remaining == 0 {
-		return
+	c.mix(out, pos, n)
+}
+
+// startBurst (re)starts the tone at phase zero with the voicing for an
+// accent (bar start) or a plain beat. Audio thread only.
+func (c *clickGen) startBurst(accent bool) {
+	hz, amp := clickTickHz, clickTickAmp
+	if accent {
+		hz, amp = clickAccentHz, clickAccentAmp
 	}
-	for i := 0; i < n && c.remaining > 0; i++ {
+	c.phase = 0
+	c.inc = hz / c.sampleRate
+	c.amp = amp
+	c.remaining = int(clickSeconds * c.sampleRate)
+}
+
+// mix adds the current burst to frames [from, to) of out. Audio thread only.
+func (c *clickGen) mix(out []float32, from, to int) {
+	for i := from; i < to && c.remaining > 0; i++ {
 		v := float32(math.Sin(2*math.Pi*c.phase) * c.amp)
 		c.phase += c.inc
 		if c.phase >= 1 {

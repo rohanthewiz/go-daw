@@ -42,6 +42,10 @@ type Server struct {
 	// changes pushed so far. See push.go.
 	pushMu sync.Mutex
 	gen    uint64
+
+	// metroMu serializes metronome posts (metronomeHandler), which read the
+	// engine's metronome state, change part of it, and push the difference.
+	metroMu sync.Mutex
 }
 
 // Start compiles the stylesheet, wires all routes, launches the meter
@@ -128,7 +132,11 @@ func Start(cfg *config.Config, engine *audio.Engine, st *store.Store) error {
 	api.Post("/record/start", srv.recordStartHandler)
 	api.Post("/record/stop", srv.recordStopHandler)
 	api.Post("/click", srv.clickHandler)
+	api.Post("/metronome", srv.metronomeHandler)
 	api.Post("/setting", srv.settingHandler)
+
+	// Before serving: the page renders the metronome from the engine.
+	srv.initMetronome()
 
 	go srv.meterLoop()
 
@@ -143,6 +151,17 @@ func Start(cfg *config.Config, engine *audio.Engine, st *store.Store) error {
 		logger.WarnF("Web UI listening on %s: any machine on the network can control the console (no login). Use -addr 127.0.0.1:8000 to keep it local.", cfg.HTTPAddr)
 	}
 	return s.Run()
+}
+
+// metroInfo lets every tab flash the CLICK key in step with the engine's
+// beats (N-021). A frame every 80 ms is too coarse to flash on arrival, so
+// the frame says when the next beat is due and the tab schedules the flash
+// itself; each frame re-aims that timer.
+type metroInfo struct {
+	Beat uint64  `json:"beat"` // beats sounded this run; 0 = not started yet
+	Pos  int     `json:"pos"`  // bar position of the next beat; 0 = accent
+	Per  int     `json:"per"`  // beats per bar
+	Next float64 `json:"next"` // ms until the next beat; -1 = unknown
 }
 
 // meterLoop broadcasts console levels ~12.5 times per second — fast enough
@@ -235,6 +254,8 @@ func (srv *Server) meterLoop() {
 			Clips       []uint64 `json:"clips,omitempty"`
 			GrpClips    []uint64 `json:"grpClips,omitempty"`
 			MasterClips uint64   `json:"masterClips,omitempty"`
+			// Metro is present only while the metronome runs.
+			Metro *metroInfo `json:"metro,omitempty"`
 		}{}
 
 		if anyFaults {
@@ -276,12 +297,34 @@ func (srv *Server) meterLoop() {
 		}
 
 		// Read gen and broadcast under pushMu, so no ctl event with a lower
-		// gen can land in a client's queue after this frame.
+		// gen can land in a client's queue after this frame. The metronome
+		// is read under it too: a tab sets its CLICK key from both the
+		// frame and the "on" push, and a frame read before a toggle but
+		// queued after its push would flick the key back for a frame.
 		srv.pushMu.Lock()
 		payload.Gen = srv.gen
+		payload.Metro = srv.metroFrame()
 		srv.hub.BroadcastAny("meters", payload)
 		srv.pushMu.Unlock()
 	}
+}
+
+// metroFrame is the metronome's part of a meter frame: nil while it is off,
+// otherwise where the engine's beat clock stands, for the tabs' beat flash.
+func (srv *Server) metroFrame() *metroInfo {
+	st := srv.engine.Metronome()
+	if !st.On {
+		return nil
+	}
+	pos := srv.engine.MetronomePos()
+	mi := &metroInfo{Beat: pos.Beat, Pos: pos.BarPos, Per: st.Beats, Next: -1}
+	// Beat 0: the callback hasn't run a block of this run yet (just
+	// started, or no audio device, as in the UI harness), so the countdown
+	// is stale. "Unknown" keeps tabs from flashing on it.
+	if pos.Beat > 0 {
+		mi.Next = float64(pos.ToNext) * 1000 / float64(srv.engine.SampleRate())
+	}
+	return mi
 }
 
 // clipCounts collects n meters' clip counts, or nil when none has clipped,

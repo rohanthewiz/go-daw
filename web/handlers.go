@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/rohanthewiz/go-daw/audio"
 	"github.com/rohanthewiz/go-daw/audio/source"
 	"github.com/rohanthewiz/go-daw/mixer"
 	"github.com/rohanthewiz/go-daw/module"
@@ -68,6 +70,7 @@ func (srv *Server) pageHandler(ctx rweb.Context) error {
 	if err != nil {
 		logger.LogErr(err, "msg", "listing scenes for page; continuing with none")
 	}
+	metro := srv.engine.Metronome()
 	html := ui.MixerPage(ui.PageData{
 		Console:    srv.engine.Console,
 		Scenes:     scenes,
@@ -76,8 +79,13 @@ func (srv *Server) pageHandler(ctx rweb.Context) error {
 		Soundbanks: srv.listSoundbanks(),
 		MidiFiles:  srv.listMidiFiles(),
 		WavFiles:   srv.listWavFiles(),
-		MetroBPM:   srv.setting("metro.bpm", "120"),
-		MetroBeats: srv.setting("metro.beats", "4"),
+		// The metronome renders from the engine, which holds the live
+		// state: it was loaded from the saved settings at startup and every
+		// tab's changes since went through it (N-021). The settings may lag
+		// it by the client's save debounce; the engine never does.
+		MetroOn:    metro.On,
+		MetroBPM:   fmtBPM(metro.BPM),
+		MetroBeats: strconv.Itoa(metro.Beats),
 		// Default on: the count-in is the pedagogically safer choice, so a
 		// fresh profile gets it and only an explicit uncheck persists "0".
 		TutCountIn: srv.setting("tut.countin", "1") != "0",
@@ -794,10 +802,11 @@ type clickReq struct {
 	Accent bool `json:"accent"` // true = bar-start click (higher, louder)
 }
 
-// clickHandler fires one metronome click. The browser owns the tempo clock
-// (the same setTimeout scheduling family the tutorial's Listen mode uses),
-// so like notes this is a discrete event with its own route, not a debounced
-// parameter — every beat matters and ordering must hold.
+// clickHandler fires one click. The record and tutorial count-ins use it:
+// they pace a bar with browser timers that also drive their countdown text,
+// so like notes each click is a discrete event with its own route, not a
+// debounced parameter. The metronome proper runs in the engine
+// (metronomeHandler).
 func (srv *Server) clickHandler(ctx rweb.Context) error {
 	req, err := decodeBody[clickReq](ctx)
 	if err != nil {
@@ -805,6 +814,113 @@ func (srv *Server) clickHandler(ctx rweb.Context) error {
 	}
 	srv.engine.TriggerClick(req.Accent)
 	return ok(ctx)
+}
+
+// metronomeReq changes the metronome. Every field is optional and a post
+// carries only what the player changed: a toggle sends on, a BPM edit bpm,
+// a meter pick beats. Partial on purpose. With the whole state in every
+// post, two posts in flight together (a BPM commit and a meter pick) could
+// land in either order and the later one would put back the value the
+// earlier one changed; and a tab that missed another tab's "off" (hidden,
+// its stream closed) would switch the metronome back on with its next
+// tempo edit.
+type metronomeReq struct {
+	On    *bool    `json:"on"`
+	BPM   *float64 `json:"bpm"`
+	Beats *int     `json:"beats"` // beats per bar
+	// Rephase moves the next beat to one beat from now (tap tempo), keeping
+	// the bar position. Ignored while the metronome is off.
+	Rephase bool `json:"rephase"`
+}
+
+// metronomeHandler starts, stops and retunes the engine's beat clock
+// (N-021). The engine counts the beats in the audio callback, so spacing is
+// sample-exact and nothing here is timing-critical: a tab posts only when
+// the player changes something, never per beat.
+//
+// Changes are pushed to every tab, so the CLICK key, BPM and meter agree
+// across tabs: there is one metronome now, not one per tab. metroMu makes
+// each post's read-modify-write and its before/after diff one step, so two
+// concurrent posts can neither undo each other nor push a stale value.
+func (srv *Server) metronomeHandler(ctx rweb.Context) error {
+	req, err := decodeBody[metronomeReq](ctx)
+	if err != nil {
+		return fail(ctx, err, 400)
+	}
+	if req.BPM != nil && (math.IsNaN(*req.BPM) || math.IsInf(*req.BPM, 0)) {
+		return fail(ctx, serr.New("bpm must be a finite number"), 400)
+	}
+	// Same meter whitelist as the persisted setting: a pushed value outside
+	// the select's options would leave other tabs' selects showing nothing.
+	if req.Beats != nil {
+		if err := settingValidators["metro.beats"](strconv.Itoa(*req.Beats)); err != nil {
+			return fail(ctx, err, 400)
+		}
+	}
+
+	srv.metroMu.Lock()
+	defer srv.metroMu.Unlock()
+	before := srv.engine.Metronome()
+	st := before
+	if req.On != nil {
+		st.On = *req.On
+	}
+	if req.BPM != nil {
+		st.BPM = clamp(*req.BPM, audio.MetroMinBPM, audio.MetroMaxBPM)
+	}
+	if req.Beats != nil {
+		st.Beats = *req.Beats
+	}
+	srv.engine.SetMetronome(st)
+	if req.Rephase {
+		srv.engine.RephaseMetronome()
+	}
+	srv.pushCtl(ctx, metroChanges(before, srv.engine.Metronome())...)
+	return ok(ctx)
+}
+
+// metroChanges lists what a metronome post changed, as pushes. Only the
+// changes: a BPM edit must not re-send "on" to a tab that is mid-toggle.
+func metroChanges(before, after audio.MetroState) []ctlChange {
+	var out []ctlChange
+	if before.On != after.On {
+		v := 0.0
+		if after.On {
+			v = 1
+		}
+		out = append(out, ctlChange{T: "metro", Param: "on", V: v})
+	}
+	if before.BPM != after.BPM {
+		out = append(out, ctlChange{T: "metro", Param: "bpm", V: after.BPM})
+	}
+	if before.Beats != after.Beats {
+		out = append(out, ctlChange{T: "metro", Param: "beats", V: float64(after.Beats)})
+	}
+	return out
+}
+
+// initMetronome loads the saved tempo and meter into the engine's beat clock
+// at startup, so the page (rendered from the engine) shows them and the
+// first CLICK press already runs at them. The clock starts off. A bad saved
+// value falls back to the default: the settings validator should have kept
+// it out, but a hand-edited database must not stop the server starting.
+func (srv *Server) initMetronome() {
+	bpm, err := strconv.ParseFloat(srv.setting("metro.bpm", "120"), 64)
+	if err != nil || bpm < audio.MetroMinBPM || bpm > audio.MetroMaxBPM {
+		bpm = 120
+	}
+	beats := 4
+	if v := srv.setting("metro.beats", "4"); settingValidators["metro.beats"](v) == nil {
+		beats, _ = strconv.Atoi(v)
+	}
+	srv.engine.SetMetronome(audio.MetroState{On: false, BPM: bpm, Beats: beats})
+}
+
+// fmtBPM renders a tempo for the BPM input: whole numbers without a
+// decimal point (the saved and tapped tempos always are), anything else as
+// typed.
+func fmtBPM(bpm float64) string {
+	return strconv.FormatFloat(bpm, 'f', -1, 64)
 }
 
 // ---- settings ----

@@ -24,7 +24,8 @@
 //     rings and the store, which nobody drains, which is fine for a check;
 //   - REC starts and stops normally but the take stays empty: the recorder
 //     is fed by the callback. Takes go to the scratch dir, not recordings/.
-//     Metronome clicks are accepted and silent for the same reason.
+//     Metronome clicks are accepted and silent for the same reason, and
+//     CLICK lights but never flashes: the beat clock counts in the callback.
 //
 // Usage (from the repo root, so plugins/ and soundbanks/ resolve):
 //

@@ -8,11 +8,12 @@ import (
 // TransportBar renders the top bar: record control, elapsed time, scene
 // memory (save/recall/delete), and a connection indicator fed by SSE.
 type TransportBar struct {
-	Recording bool
-	Scenes    []store.SceneInfo
+	Recording  bool
+	Scenes     []store.SceneInfo
 	Duplex     bool
-	MetroBPM   string // persisted tempo rendered into the BPM input
-	MetroBeats string // persisted beats-per-bar; selects the matching meter option
+	MetroOn    bool   // the engine's metronome is running: CLICK renders lit
+	MetroBPM   string // tempo rendered into the BPM input
+	MetroBeats string // beats-per-bar; selects the matching meter option
 	Soloing    bool   // any channel soloed: the monitor is on the solo bus (N-033)
 }
 
@@ -34,17 +35,23 @@ func (t TransportBar) Render(b *element.Builder) (x any) {
 		}),
 		b.SpanClass("rec-time", "id", "rec-time").T(""),
 
-		// Metronome: the browser schedules the beats (app.js) and each one
-		// POSTs /api/click; the engine renders the tick into the monitor
-		// path only, so the click is never printed to a recording. Rendered
-		// as plain controls with ids (not data-param) so the generic
-		// parameter dispatcher leaves them alone.
+		// Metronome: the engine counts the beats in the audio callback
+		// (N-021) and renders the tick into the monitor path only, so the
+		// click is never printed to a recording; app.js only starts, stops
+		// and retunes it through /api/metronome. Rendered as plain controls
+		// with ids (not data-param) so the generic parameter dispatcher
+		// leaves them alone. The key renders lit when the engine's
+		// metronome is already running, since a reload no longer stops it.
 		b.DivClass("metro-box").R(
-			b.ButtonClass("metro-btn", "id", "metro-btn", "aria-pressed", "false",
-				"title", "Metronome on/off · tap 3+ times to set tempo").T("◆ CLICK"),
-			// The persisted BPM is rendered server-side (not fetched after
-			// load) so the input never flashes a default before settling —
-			// the same single-source-of-truth render the rest of the page uses.
+			b.Wrap(func() {
+				attrs := []string{"id", "metro-btn",
+					"title", "Metronome on/off · tap 3+ times to set tempo"}
+				attrs = append(attrs, pressedAttrs(t.MetroOn)...)
+				b.ButtonClass("metro-btn", attrs...).T("◆ CLICK")
+			}),
+			// The BPM is rendered server-side (not fetched after load) so
+			// the input never flashes a default before settling — the same
+			// single-source-of-truth render the rest of the page uses.
 			b.Input("type", "number", "id", "metro-bpm",
 				"min", "30", "max", "300", "step", "1", "value", t.MetroBPM,
 				"title", "Beats per minute").R(),

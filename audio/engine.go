@@ -49,8 +49,9 @@ type Engine struct {
 	// every block.
 	recorder atomic.Pointer[record.Recorder]
 
-	// click is the metronome tick generator; triggered from the control
-	// plane, rendered by the callback into the monitor path only.
+	// click is the metronome: its beat clock and tick generator run in the
+	// callback, controlled from the control plane through atomics, and
+	// render into the monitor path only.
 	click *clickGen
 
 	// interleaved scratch for the master output + recorder push
@@ -200,10 +201,34 @@ func (e *Engine) StopRecording() (string, float64, error) {
 // Recorder returns the active recorder or nil.
 func (e *Engine) Recorder() *record.Recorder { return e.recorder.Load() }
 
-// TriggerClick queues one metronome click (accent = bar-start voicing). The
-// browser owns the tempo clock and calls this once per beat; the engine only
-// makes the sound, at the next block boundary (≤ one period of latency).
+// TriggerClick queues one click (accent = bar-start voicing), sounded at the
+// next block boundary (≤ one period of latency). The record and tutorial
+// count-ins use it: they are paced by browser timers that also drive the
+// countdown text, so a sample-exact click would buy them nothing. The
+// metronome itself runs on the engine's beat clock (SetMetronome).
 func (e *Engine) TriggerClick(accent bool) { e.click.Trigger(accent) }
+
+// SetMetronome starts, stops, or retunes the engine's beat clock (N-021).
+// The callback counts samples per beat and starts every click on its exact
+// frame. Turning it on starts a fresh bar (accent first, immediately); a
+// tempo or meter change while running takes hold without a restart. BPM is
+// clamped to [MetroMinBPM, MetroMaxBPM]. Wait-free for the audio thread.
+func (e *Engine) SetMetronome(st MetroState) { e.click.metro.Set(st) }
+
+// RephaseMetronome makes the next beat land one beat from now, keeping the
+// bar position: tap tempo's "fall in step with my hand". No-op while off.
+func (e *Engine) RephaseMetronome() { e.click.metro.Rephase() }
+
+// Metronome reports the beat clock's settings as SetMetronome left them.
+func (e *Engine) Metronome() MetroState { return e.click.metro.State() }
+
+// MetronomePos reports where the running beat clock stands as of the last
+// audio block, for the UI's beat flash. Meaningless while the clock is off.
+func (e *Engine) MetronomePos() MetroPos { return e.click.metro.Pos() }
+
+// SampleRate is the rate the engine was configured with, for converting
+// sample counts (MetronomePos) to time.
+func (e *Engine) SampleRate() int { return e.cfg.SampleRate }
 
 // onData is the miniaudio data callback — the engine's heartbeat, running
 // on the CoreAudio realtime thread. pIn is nil in playback-only mode.
@@ -297,7 +322,9 @@ func (e *Engine) processBlock(outAll, inAll []float32, offset, n int) {
 
 	// 8) Metronome click, deliberately after the recorder tap: the click is
 	//    a monitoring aid the player hears but a bounce never contains —
-	//    standard DAW behavior, and it spares takes from click bleed.
+	//    standard DAW behavior, and it spares takes from click bleed. The
+	//    beat clock advances here too, so it counts exactly the frames the
+	//    device plays (N-021).
 	e.click.Render(out, n)
 
 	// 9) Hand the block to the device.

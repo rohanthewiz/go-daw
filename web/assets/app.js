@@ -1504,25 +1504,37 @@
   }
 
   // ---- metronome -----------------------------------------------------------
-  // Browser-side clock, server-side sound: each beat POSTs /api/click and the
-  // engine mixes a short sine burst into the monitor path (clicks never land
-  // in recordings). The setTimeout chain re-anchors against performance.now()
-  // every beat, so per-beat jitter never accumulates into tempo drift — the
-  // same display-grade clock family as the tutorial's Listen mode, which is
-  // plenty for practice use:
+  // The engine keeps the beat clock (N-021): the audio callback counts
+  // samples per beat and starts each click on its exact frame, so spacing is
+  // sample-accurate whatever the browser, network or OS scheduler is doing,
+  // and clicks never land in recordings. This tab only starts, stops and
+  // retunes it, posting only what changed to /api/metronome:
   //
-  //   metroNext ──►│ beat │←── 60000/bpm ──►│ beat │ ...
-  //   setTimeout(tick, metroNext - now)  // late fire shortens the NEXT wait
+  //   CLICK {on} · BPM {bpm} · meter {beats} · tap {bpm, rephase} ──► engine clock
+  //   CLICK flash + lit ◄── meter frame {beat, pos, per, next ms} every ~80 ms
+  //   other tabs        ◄── "ctl" push {t:"metro", p:"on"|"bpm"|"beats"}
+  //
+  // There is one metronome for the console, not one per tab, so it keeps
+  // running across a reload and every tab shows the same state.
 
   var metroBtn = document.getElementById("metro-btn");
   var metroBpm = document.getElementById("metro-bpm");
   var metroBeats = document.getElementById("metro-beats");
-  var metroOn = false, metroTimer = null, metroBeat = 0, metroNext = 0;
+  // Rendered lit when the engine's metronome was already running.
+  var metroOn = !!(metroBtn && metroBtn.dataset.on === "1");
 
-  function metroIntervalMs() {
+  // metroBpmValue is the input's tempo, clamped to the engine's 30–300, or
+  // 120 while the input holds nothing usable (mid-edit).
+  function metroBpmValue() {
     var bpm = parseFloat(metroBpm.value);
     if (!isFinite(bpm)) bpm = 120;
-    return 60000 / Math.max(30, Math.min(300, bpm));
+    return Math.max(30, Math.min(300, bpm));
+  }
+
+  // metroIntervalMs is one beat at the input's tempo. The count-ins (record
+  // and tutorial) still pace themselves with browser timers at this rate.
+  function metroIntervalMs() {
+    return 60000 / metroBpmValue();
   }
 
   // metroBeatsPerBar is the meter's beat count (2, 3, 4 or 6), the length of
@@ -1532,48 +1544,130 @@
     return (metroBeats && parseInt(metroBeats.value, 10)) || 4;
   }
 
-  function metroTick() {
-    if (!metroOn) return;
-    var per = parseInt(metroBeats.value, 10) || 4;
-    var accent = metroBeat % per === 0;
-    post("/api/click", { accent: accent });
-    // Beat flash on the button doubles as a silent visual metronome; two
-    // strengths mirror the accented/plain sounds.
+  // sendMetro posts a change: only the fields given (on, bpm, beats,
+  // rephase), so two changes in flight together can't undo each other on
+  // the server, and a tab that missed another tab's change can't send its
+  // stale copy back. The fields sent are marked as sent: the server pushes
+  // them back to every tab, this one included, and this tab already shows
+  // them.
+  function sendMetro(change) {
+    ["on", "bpm", "beats"].forEach(function (p) {
+      if (p in change) markSent(ctlKey("metro", "0", "", p));
+    });
+    return post("/api/metronome", change);
+  }
+
+  // metroHoldUntil keeps meter frames from repainting the CLICK key just
+  // after a local toggle: a frame built before the post landed still shows
+  // the old state, and would flick the key back for a frame.
+  var metroHoldUntil = 0;
+
+  // metroSet turns the metronome on or off. Optimistic, so the key answers
+  // at once; rolled back if the server refuses. Turning it on always starts
+  // a fresh bar on the accent (the engine restarts its count).
+  function metroSet(on) {
+    metroOn = on;
+    setPressed(metroBtn, on);
+    metroHoldUntil = Date.now() + 500;
+    sendMetro({ on: on }).then(function (r) {
+      if (r.ok) return;
+      metroOn = !on;
+      setPressed(metroBtn, !on);
+    });
+  }
+
+  // Beat flash on the button doubles as a silent visual metronome; two
+  // strengths mirror the accented/plain sounds.
+  var metroFlashOff = null;
+  function metroFlash(accent) {
     metroBtn.dataset.beat = accent ? "1" : "2";
-    setTimeout(function () { metroBtn.removeAttribute("data-beat"); }, 110);
-    metroBeat++;
-    // Tempo and meter are re-read every beat, so edits take effect within a
-    // beat of typing them — no stop/start needed, no mid-bar stutter.
-    var iv = metroIntervalMs();
-    metroNext += iv;
-    // Re-anchor if we have fallen more than a beat behind. Background tabs
-    // run timers about once a second, so metroNext lags; on return the
-    // zero-delay chain used to fire every missed beat back to back, a
-    // rattle of clicks. Dropping missed beats is what a metronome should do.
-    var now = performance.now();
-    if (now - metroNext > iv) metroNext = now;
-    metroTimer = setTimeout(metroTick, Math.max(0, metroNext - now));
+    clearTimeout(metroFlashOff);
+    metroFlashOff = setTimeout(function () { metroBtn.removeAttribute("data-beat"); }, 110);
   }
 
-  function metroStart() {
-    metroOn = true;
-    setPressed(metroBtn, true);
-    metroBeat = 0; // always restart on the accent
-    metroNext = performance.now();
-    metroTick();
+  // metroFrame aims the beat flash from a meter frame. Frames come every
+  // ~80 ms, too coarse to flash on arrival (a flash up to 80 ms late reads
+  // as a sloppy beat), so each frame says how long until the next beat and
+  // re-aims one timer at it. metroFlashed counts the beats of this run
+  // already flashed, so a beat is flashed once: by the timer, or, when a
+  // frame shows a beat the timer did not cover (the run's first, or a late
+  // timer), by the frame at once.
+  //
+  //   frame:  beat=5 next=30ms ──► timer(30ms) flashes beat 6, flashed=6
+  //   frame:  beat=6 next=..   ──► nothing to catch up; re-aim at beat 7
+  var metroFlashed = 0, metroFlashTimer = null;
+  function metroFrame(m) {
+    clearTimeout(metroFlashTimer);
+    if (!metroBtn) return;
+    // The frame also says whether the metronome runs (m is absent while it
+    // is off), which heals a key that missed a push: this tab was hidden,
+    // its stream closed, while another tab switched the metronome.
+    if (metroOn !== !!m && Date.now() > metroHoldUntil) {
+      metroOn = !!m;
+      setPressed(metroBtn, metroOn);
+    }
+    if (!m) { metroFlashed = 0; return; }
+    var per = m.per || 4;
+    if (m.beat < metroFlashed) metroFlashed = 0; // restarted between frames
+    if (m.beat > metroFlashed) {
+      // The beat that just sounded sits one before the next in the bar.
+      metroFlash((m.pos + per - 1) % per === 0);
+      metroFlashed = m.beat;
+    }
+    if (m.next >= 0) {
+      metroFlashTimer = setTimeout(function () {
+        metroFlash(m.pos === 0);
+        metroFlashed = m.beat + 1;
+      }, m.next);
+    }
   }
 
-  function metroStop() {
-    metroOn = false;
-    setPressed(metroBtn, false);
-    clearTimeout(metroTimer);
+  // applyMetroCtl shows another tab's metronome change ("ctl" push). The
+  // BPM input is left alone while it has focus: the player is typing in it.
+  function applyMetroCtl(p, v) {
+    if (!metroBtn) return;
+    if (p === "on") {
+      metroOn = v >= 0.5;
+      setPressed(metroBtn, metroOn);
+    } else if (p === "bpm" && document.activeElement !== metroBpm) {
+      metroBpm.value = String(v);
+    } else if (p === "beats" && metroBeats) {
+      metroBeats.value = String(v);
+    }
   }
 
-  // Persist the tempo so it survives a restart. The server renders the saved
-  // value back into the input on page load, so this is the only direction the
-  // client ever syncs. A dedicated 400ms trailing debounce (not the shared
-  // 30ms param window) because tap-tempo rewrites the value roughly twice a
-  // second — one write lands after the run settles instead of one per tap.
+  // Tempo edits retune the running clock without a restart; the engine
+  // keeps the beat's phase, so the change takes hold mid-beat. Typing passes
+  // through out-of-range values on its way to a real one ("1", "12",
+  // "120"), so "input" only sends in-range values, after a short pause;
+  // "change" (Enter, blur, a spinner click) always sends, clamped, and
+  // shows the clamped tempo the engine will actually run.
+  var metroBpmTimer = null;
+  if (metroBpm) {
+    metroBpm.addEventListener("input", function () {
+      clearTimeout(metroBpmTimer);
+      var bpm = parseFloat(metroBpm.value);
+      if (!(bpm >= 30 && bpm <= 300)) return;
+      metroBpmTimer = setTimeout(function () { sendMetro({ bpm: bpm }); }, 150);
+    });
+    metroBpm.addEventListener("change", function () {
+      clearTimeout(metroBpmTimer);
+      if (!isFinite(parseFloat(metroBpm.value))) return;
+      metroBpm.value = String(metroBpmValue());
+      sendMetro({ bpm: metroBpmValue() });
+    });
+  }
+  if (metroBeats) metroBeats.addEventListener("change", function () {
+    sendMetro({ beats: metroBeatsPerBar() });
+  });
+
+  // Persist the tempo so it survives a restart: the server loads the saved
+  // value into the engine at startup and renders the engine's tempo into the
+  // input. Only the tab that made a change saves it; a value pushed from
+  // another tab is written without a "change" event, so it is not saved
+  // twice. A dedicated 400ms trailing debounce (not the shared 30ms param
+  // window) because tap-tempo rewrites the value roughly twice a second —
+  // one write lands after the run settles instead of one per tap.
   var metroSaveTimer = null;
   function saveMetroBpm() {
     clearTimeout(metroSaveTimer);
@@ -1590,7 +1684,7 @@
   if (metroBpm) metroBpm.addEventListener("change", saveMetroBpm);
 
   // Beats-per-bar persists too. No debounce: a select fires exactly one
-  // change per pick, and nothing rewrites it programmatically.
+  // change per pick, and a pushed value (applyMetroCtl) fires none.
   if (metroBeats) metroBeats.addEventListener("change", function () {
     post("/api/setting", { key: "metro.beats", value: metroBeats.value });
   });
@@ -1618,8 +1712,7 @@
     if (tapTimes.length > 5) tapTimes.shift();
 
     if (tapTimes.length < 3) {
-      if (metroOn) metroStop();
-      else metroStart();
+      metroSet(!metroOn);
       return;
     }
 
@@ -1631,16 +1724,13 @@
     // Programmatic value writes fire no "change" event, so persist explicitly.
     saveMetroBpm();
     // Reuse the beat flash (dim strength) as visual tap feedback.
-    metroBtn.dataset.beat = "2";
-    setTimeout(function () { metroBtn.removeAttribute("data-beat"); }, 110);
-    // If the metronome is running, re-phase it: the next beat lands one
-    // interval after the last tap, so the click falls in step with the
-    // hand instead of keeping its old phase at the new tempo.
-    if (metroOn) {
-      clearTimeout(metroTimer);
-      metroNext = now + metroIntervalMs();
-      metroTimer = setTimeout(metroTick, Math.max(0, metroNext - performance.now()));
-    }
+    metroFlash(false);
+    // Send the new tempo and re-phase: if the metronome is running the
+    // engine puts the next beat one beat after this tap (plus the post's
+    // trip, a millisecond or two locally), so the click falls in step with
+    // the hand instead of keeping its old phase at the new tempo. The
+    // engine ignores the re-phase while the metronome is off.
+    sendMetro({ bpm: metroBpmValue(), rephase: true });
   });
 
   // ---- getting-started tour ------------------------------------------------
@@ -2271,6 +2361,7 @@
   // input/change, so no listener here sends it to the server again.
   function applyCtl(c, id, idx) {
     var el;
+    if (c.t === "metro") return applyMetroCtl(c.p, c.v);
     if (c.p === "mute" && (c.t === "ch" || c.t === "grp")) {
       el = document.querySelector('.mute-btn[data-target="' + c.t + '"][data-id="' + id + '"]');
       if (el) setPressed(el, c.v >= 0.5);
@@ -2351,8 +2442,8 @@
   // Structure changed in another tab. The saved-scene list is refetched in
   // place; anything that reshapes strips (a source swap, a module added or
   // removed, a scene recalled) is server-rendered, so the tab is told to
-  // reload rather than reloaded under the player: a reload would stop this
-  // tab's metronome and any lesson in progress.
+  // reload rather than reloaded under the player: a reload would stop any
+  // lesson in progress. (The metronome runs in the engine and survives one.)
   function onStale(d) {
     eventGen(d.gen);
     if (d.src === tabId) return; // this tab reloads itself after its own change
@@ -2450,6 +2541,7 @@
     checkGen(d.gen);
     latchClips(d);
     paintTopMeter(d.master);
+    metroFrame(d.metro); // absent while the metronome is off
 
     (d.faults || []).forEach(function (n, i) { markFault(i + 1, n); });
     if (d.masterFaults && faultSeen.master !== d.masterFaults) {

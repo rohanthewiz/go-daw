@@ -232,9 +232,9 @@ var builtin = []Step{
 		Target:  "#metro-btn",
 		Place:   "below",
 		Title:   "The metronome",
-		Body: "CLICK starts and stops the beat. The browser keeps the clock and each " +
-			"beat asks the engine for one short tone, which is mixed into your monitor " +
-			"path only — clicks are never printed into a recording. The button flashes on " +
+		Body: "CLICK starts and stops the beat. The audio engine keeps the clock, counted " +
+			"in samples, so every click lands exactly on time. Clicks go to your monitor " +
+			"path only and are never printed into a recording. The button flashes on " +
 			"every beat, brighter on the downbeat.",
 		Tip: "Don't know the tempo? Tap the CLICK button in time three or more times and it sets the BPM from your hand.",
 		// The lit button is the evidence, so tapping a tempo in counts exactly

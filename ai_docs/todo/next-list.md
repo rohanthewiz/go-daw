@@ -52,16 +52,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   Let plugin modules declare their own `--fam` family colour. Contingent on a
   plugin wanting one.
 
-- **N-039** · raised `2026-1118-0719-reliability-pass` · value medium
-  Decide network exposure. `httpAddr` defaults to `:8000` (all
-  interfaces), and source endpoints accept any filesystem path (`wav`,
-  `sfont`, `midi`). The reliability pass added a same-origin check on POSTs
-  (blocks drive-by web pages) and regular-file/size checks on WAVs, but any
-  machine on the LAN can still drive the console and point it at any
-  readable file. Options: default to `127.0.0.1` (breaks a tablet used as a
-  control surface), and/or restrict source paths to the configured
-  soundbanks/midifiles/recordings dirs. A product decision, not a fix.
-
 - **N-046** · raised `2026-1118-0719-reliability-pass` · value low
   `PolySynth` spends one `math.Sin` per partial per voice per sample. Since
   the N-003 presets that is up to eight (pad, pluck): ~214 µs per 256-frame
@@ -187,6 +177,22 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-039** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1835-n039-network-exposure
+  Decided by the user: loopback by default, all three file sources
+  folder-only. `httpAddr` defaults to `127.0.0.1:8000` (and in the tracked
+  `config.json`); `-addr :8000` opens the LAN, with a startup warning.
+  `mixer.SourceDirs`, checked in `SetChannelSource` before any loader runs
+  and set by `audio.NewEngine`: WAVs from `samples/` (new `samplesDir`) and
+  `recordings/`, banks from `soundbanks/`, songs from `midifiles/`. Lexical
+  Abs+Rel containment; symlinks inside a folder are followed. The WAV text
+  box became a select over those folders. Added: a loopback-Host check
+  while bound to loopback (blocks DNS rebinding, which passes the
+  same-origin check). Old scenes naming a WAV elsewhere recall silent with
+  a warning. Tests: `TestWithin`, `TestSetChannelSourceConfinesPaths`,
+  `TestSceneRecallOutsideFolderWarns`, `TestBindsLoopbackOnly`,
+  `TestIsLoopbackHost`, `TestListWavFiles`, `TestWavSelect`,
+  `TestWavOptions`. curl against ui_server: spoofed Host 403, traversal and
+  `/etc/passwd` 400; headless Chrome: choosing wav installs the first file.
 - **N-017** · raised `2026-0731-0835-midi-playback` · closed 2026-12-01, 2026-1201-1223-n026-n017-crossfader-panel-midi-seek
   The player now parses .mid itself (`audio/source/smf.go`: format 0/1,
   running status, tempo map, exact integer tick→frame timing) and sequences

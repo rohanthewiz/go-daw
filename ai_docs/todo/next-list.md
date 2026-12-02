@@ -39,14 +39,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   `tour.seen` is one global flag, which the doc judged right for now.
   Contingent.
 
-- **N-060** · raised `2026-1201-1933-n059-n057-countin-on-metronome-grid` · value low
-  Count-ins on the metronome's grid (N-059) plan from the one frame read at
-  the press. A BPM edit, meter change or tap re-phase during the count-in
-  moves the engine's beats but not the browser's timers, so the take or
-  demo starts off the bar line; the Listen demo is not re-anchored as it
-  plays either. Could target an engine beat number (`beat`) and re-aim the
-  remaining timers on each frame, as the CLICK flash does.
-
 ## Validate
 
 Items whose remaining work is purely testing: run, look, hear, measure, or
@@ -112,7 +104,8 @@ defect.
   the CLICK flash in step with the sound; the click still absent from a
   take; and stop/start with two tabs open. Also (N-059, N-057): with the
   metronome running, a REC take, a lesson Start and the Listen demo all
-  begin on a downbeat, and the demo's notes sit on the clicks.
+  begin on a downbeat, and the demo's notes sit on the clicks, still so
+  after a BPM edit or tap made mid count-in or mid demo (N-060).
 
 ## Roadmap
 
@@ -180,6 +173,16 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-060** · raised `2026-1201-1933-n059-n057-countin-on-metronome-grid` · closed 2026-12-01, 2026-1201-2319-n060-countin-follows-engine-grid
+  Count-in and demo events are keyed to engine beat indexes on a beat
+  clock that each meter frame re-anchors (`beatSchedule`, one timer aimed
+  at the earliest pending event), not fixed timers planned at the press.
+  A tempo edit or tap re-phase moves pending events with the engine; a
+  meter change moves the count-in's start to the new meter's next bar
+  line (later only); a stop or restart detaches the clock and the rest
+  plays out on the last grid. Headless Chrome against a fake engine: REC
+  starts on a bar line within 4 ms through each change; a 15-step demo
+  stays within 5 ms of the beats through two tempo changes.
 - **N-059** · raised `2026-1201-1907-n058-tutorial-demo-in-beats` · closed 2026-12-01, 2026-1201-1933-n059-n057-countin-on-metronome-grid
   While the metronome runs, the tutorial count-in ends on one of its bar
   lines: the first at least half a bar from the press (the old one-bar

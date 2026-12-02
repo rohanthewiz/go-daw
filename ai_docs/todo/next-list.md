@@ -30,7 +30,7 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (Closed, Non-goals, or a move between the three).
 - Open, Validate and Roadmap each stay in ID order.
 
-**Next ID:** N-059
+**Next ID:** N-060
 
 ## Open
 
@@ -60,14 +60,13 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   player hears. Today, while the metronome runs, the count-in just waits a
   bar of setTimeout and posts `record/start`, out of phase with the click.
 
-- **N-058** · raised `2026-1201-1901-n023-countin-split-declined` · value low
-  The tutorial's Listen count-in clicks one bar at the metronome tempo
-  (`metroIntervalMs`, 120 BPM by default) but the demo then plays at the
-  lesson's own step lengths (melody quarters 400 ms, i.e. 150 BPM; chords
-  900–1200 ms), so the count-in sets a pace the demo doesn't follow. Either
-  scale the demo's step lengths to the metronome tempo (one knob governs
-  every count-in, as N-024 intended) or count Listen in at the demo's first
-  step (the pre-N-024 scheme, kept in the `countIn()` comment).
+- **N-059** · raised `2026-1201-1907-n058-tutorial-demo-in-beats` · value low
+  The tutorial's count-in and Listen demo now share the metronome's tempo
+  (N-058) but not its phase: while the metronome runs, `countIn()` skips
+  its own clicks and waits a bar of setTimeout from the button press, and
+  the demo's steps then fall at an arbitrary offset from the engine's
+  clicks. Same gap as N-057 for the record count-in; both could start on
+  the next downbeat from the meter frames' `{beat,pos,per,next}`.
 
 ## Validate
 
@@ -191,15 +190,25 @@ Wanted but deferred. Seeded from the items session docs filed under
   tracking in both synths for a pedal the virtual piano can't send.
 - **N-023** · declined `2026-1201-1901-n023-countin-split-declined` — Split the tutorial count-in toggle so
   Listen always counts in and only Start obeys it. The toggle's tooltip
-  promises "a lesson or demo", clicks before a demo after unchecking it would
-  read as the setting not taking, and Listen's count-in runs at the metronome
-  tempo rather than the demo's, so it would not even set the demo's pace
-  (raised as N-058). Recorded in the `countIn()` comment.
+  promises "a lesson or demo", and clicks before a demo after unchecking it
+  would read as the setting not taking. Recorded in the `countIn()` comment.
+  (A third reason at the time, that Listen's count-in ran at the metronome
+  tempo but the demo did not, was raised as N-058 and fixed.)
 
 ## Closed
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-058** · raised `2026-1201-1901-n023-countin-split-declined` · closed 2026-12-01, 2026-1201-1907-n058-tutorial-demo-in-beats
+  Lesson steps carry `beats` (float64) instead of `ms`: melody quarters 1,
+  held notes 2, chords 2 with a 4-beat closing chord (were 900/1200 ms).
+  The Listen demo multiplies by the beat interval its count-in clicked,
+  which `countIn()` now passes to `done()` on both paths, so the demo keeps
+  the count-in's pace and follows the metronome BPM; a BPM edit mid
+  count-in doesn't change it. Early release capped at half a step. Test:
+  `TestStepLengthsInBeats` (mutation-checked). Headless Chrome: at 200, 90
+  and 240 BPM, steps land a beat (or two for chords) apart right after a
+  one-bar count-in.
 - **N-021** · raised `2026-0731-1301-metronome-count-in` · closed 2026-12-01, 2026-1201-1856-n021-engine-beat-clock
   The beat clock moved into the engine (`audio/metronome.go`): the callback
   counts samples to the next beat and starts each click on its exact frame,

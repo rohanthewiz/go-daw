@@ -221,6 +221,8 @@ var builtin = []Step{
 		Body: "REC taps the master bus — everything you hear, after the limiter — and " +
 			"writes it to a timestamped WAV in the recordings folder. It starts after a " +
 			"one-bar count-in at the metronome tempo, so you have a moment to get ready. " +
+			"If the metronome is running, the count-in ends on one of its bar lines, so the " +
+			"take starts on a downbeat. " +
 			"Press it again during the count to abort before anything is captured.",
 		Tip: "Shift-click REC to skip the count-in and start instantly — handy for catching something already playing.",
 		// Ends where it started: the second press aborts the count-in, so the
@@ -560,7 +562,7 @@ var builtin = []Step{
 			"before trying it. Start then arms the lesson: the next note is ringed in " +
 			"amber on the keyboard, a wrong key flashes red and is counted, and chord " +
 			"steps only advance once every ringed key is held at the same time.",
-		Tip: "Both begin with a one-bar count-in at the metronome tempo and meter. Uncheck Count-in to start on the spot.",
+		Tip: "Both begin with a one-bar count-in at the metronome tempo and meter, on the metronome's bar line if it is running. Uncheck Count-in to start on the spot.",
 		Do:  &Do{Ask: "Press Listen and hear a lesson.", Kind: DoClick},
 	},
 	{

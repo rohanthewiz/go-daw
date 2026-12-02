@@ -325,7 +325,10 @@
 
   // Record count-in: one bar of clicks at the metronome's tempo and meter
   // before record/start engages, mirroring the tutorial's count-in flow —
-  // the pace is in the player's ear before the take begins. Timers live
+  // the pace is in the player's ear before the take begins. While the
+  // metronome runs, the count-in ends on its next bar line instead, ½ to 1½
+  // bars away (countInPlan), so the take starts on the grid the player
+  // hears. Timers live
   // here so a second REC press (or reaching zero) can clear them; a
   // non-empty array doubles as the "counting in" flag, which also keeps
   // the SSE meter paint from wiping the countdown text.
@@ -409,24 +412,20 @@
         // capture something already playing.
         post("/api/record/start").then(function (r) { if (r.ok) setPressed(el, true); });
       } else {
+        // The count-in's timing, clicks and running-metronome rule live in
+        // countInPlan/runCountIn, shared with the tutorial. With the
+        // metronome running, the take starts on one of its bar lines
+        // (N-057). Previous scheme, kept for reference: a bar of timers from
+        // the press, whatever the metronome's phase:
+        //   for (i = 0; i < beats; i++) setTimeout(click+text, i * iv);
+        //   setTimeout(record/start, beats * iv);
         var recTimeEl = document.getElementById("rec-time");
-        var beats = metroBeatsPerBar();
-        var iv = metroIntervalMs();
-        for (var i = 0; i < beats; i++) {
-          (function (i) {
-            recCountTimers.push(setTimeout(function () {
-              // If the metronome is already running it owns the click
-              // stream; posting a second, phase-shifted stream would just
-              // smear the beat. The countdown text still paces the bar.
-              if (!metroOn) post("/api/click", { accent: i === 0 });
-              if (recTimeEl) recTimeEl.textContent = "in " + (beats - i);
-            }, i * iv));
-          })(i);
-        }
-        recCountTimers.push(setTimeout(function () {
+        runCountIn(countInPlan(), recCountTimers, function (left) {
+          if (recTimeEl) recTimeEl.textContent = "in " + left;
+        }, function () {
           recCountTimers = [];
           post("/api/record/start").then(function (r) { if (r.ok) setPressed(el, true); });
-        }, beats * iv));
+        });
       }
       return;
     }
@@ -1297,7 +1296,8 @@
     // it silences a demo.
     //
     // Pace comes from the metronome's BPM input (metroIntervalMs, the same
-    // clock the record count-in uses) rather than the lesson data: the tempo
+    // clock the record count-in uses; while the metronome runs, the engine's
+    // own tempo from the meter frames) rather than the lesson data: the tempo
     // the player set is the tempo they expect to be counted in at, and one
     // knob now governs every count-in on the page. The interval is read here
     // rather than passed in because both call sites would pass the same
@@ -1326,24 +1326,30 @@
     // It was a fixed four before, which in 3/4 started the lesson a beat
     // into the second bar. Read at call time, like the tempo, so a meter
     // change applies to the next Start/Listen without a reload.
+    //
+    // While the metronome runs, the count-in ends on its next bar line, ½ to
+    // 1½ bars away, and the interval is the engine's beat from the meter
+    // frames (countInPlan, shared with REC; N-059). The demo then starts on
+    // a downbeat and its steps, whole beats long, land on the clicks. Before,
+    // it ran a bar of timers from the press and the demo's notes fell at an
+    // arbitrary offset from the engine's clicks. The schedule itself (clicks
+    // only while the metronome is off, the countdown text) is runCountIn's.
+    // Previous scheme, kept for reference:
+    //   for (i = 0; i < n; i++) setTimeout(click+text, i * intervalMs);
+    //   setTimeout(done(intervalMs), n * intervalMs);
+    //
+    // With the box unchecked the start stays immediate even while the
+    // metronome runs: the box promises "start on the spot", so it does not
+    // wait for a bar line. The demo then follows the click's tempo but not
+    // its phase.
     var tutCountBox = document.getElementById("tut-countin");
 
     function countIn(done) {
-      var intervalMs = metroIntervalMs();
-      if (tutCountBox && !tutCountBox.checked) return done(intervalMs);
-      var n = metroBeatsPerBar();
-      for (var i = 0; i < n; i++) {
-        (function (i) {
-          demoTimers.push(setTimeout(function () {
-            // A running metronome already owns the click stream — a second,
-            // phase-shifted stream at the same tempo would smear the beat
-            // (the record count-in's rule); the countdown text still paces.
-            if (!metroOn) post("/api/click", { accent: i === 0 });
-            tutMsg.textContent = "Count-in… " + (n - i);
-          }, i * intervalMs));
-        })(i);
-      }
-      demoTimers.push(setTimeout(function () { done(intervalMs); }, n * intervalMs));
+      var plan = countInPlan();
+      if (tutCountBox && !tutCountBox.checked) return done(plan.beatMs);
+      runCountIn(plan, demoTimers, function (left) {
+        tutMsg.textContent = "Count-in… " + left;
+      }, done);
     }
 
     function startLesson() {
@@ -1554,8 +1560,10 @@
     return Math.max(30, Math.min(300, bpm));
   }
 
-  // metroIntervalMs is one beat at the input's tempo. The count-ins (record
-  // and tutorial) still pace themselves with browser timers at this rate.
+  // metroIntervalMs is one beat at the input's tempo. With the metronome off,
+  // the count-ins (record and tutorial) pace themselves with browser timers
+  // at this rate. While it runs they follow the engine's own tempo from the
+  // meter frames instead (metroGrid).
   function metroIntervalMs() {
     return 60000 / metroBpmValue();
   }
@@ -1621,6 +1629,9 @@
   var metroFlashed = 0, metroFlashTimer = null;
   function metroFrame(m) {
     clearTimeout(metroFlashTimer);
+    // Kept for the count-ins (metroGrid), before anything below can return.
+    metroLast = m || null;
+    metroLastAt = performance.now();
     if (!metroBtn) return;
     // The frame also says whether the metronome runs (m is absent while it
     // is off), which heals a key that missed a push: this tab was hidden,
@@ -1643,6 +1654,123 @@
         metroFlashed = m.beat + 1;
       }, m.next);
     }
+  }
+
+  // ---- count-ins on the metronome's grid (N-057, N-059) --------------------
+  // Both count-ins (REC, and the tutorial's Start and Listen) used to time a
+  // bar of browser timers from the button press. With the metronome running
+  // they skipped their own clicks, since the engine already sounds every
+  // beat, but kept the press-relative timing, so the take, the lesson or the
+  // demo started at an arbitrary offset from the clicks the player hears.
+  // Now, while the metronome runs, the count-in reads the engine's grid from
+  // the meter frames and starts on one of its bar lines.
+
+  // metroLast is the metronome part of the latest meter frame (null while
+  // the metronome is off), and metroLastAt the performance.now() it arrived
+  // at. performance.now(), not Date.now(): it is monotonic, so a wall-clock
+  // adjustment can't shift the projection.
+  var metroLast = null, metroLastAt = 0;
+
+  // A frame older than this no longer locates the beat. Frames come every
+  // ~80 ms, so a gap this long means the stream dropped (the tab was hidden,
+  // the server restarted) and any tempo change since would be missed.
+  var METRO_GRID_MAX_AGE_MS = 500;
+
+  // metroGrid projects the running metronome's beat grid from the latest
+  // frame: how far off the next click is (ms from now), its place in the
+  // bar, and the beat length at the engine's own tempo. null when there is
+  // no grid to lock to: the metronome is off, the engine hasn't sounded a
+  // beat of this run yet (next == -1, which is also all the UI harness ever
+  // sends, as it has no audio callback), or the last frame is stale.
+  //
+  // `next` was measured when the frame arrived. By now up to
+  // METRO_GRID_MAX_AGE_MS have passed, so the prediction is rolled forward
+  // by whole beats until it is in the future again:
+  //
+  //   frame at t0: next=120 pos=3 (4/4), beat=600 ms
+  //   now = t0+300 → 120-300 = -180 → +1 beat → next click in 420 ms, pos 0
+  function metroGrid() {
+    var m = metroLast;
+    if (!metroOn || !m || !(m.next >= 0) || !(m.bpm > 0)) return null;
+    var age = performance.now() - metroLastAt;
+    if (age > METRO_GRID_MAX_AGE_MS) return null;
+    var beatMs = 60000 / m.bpm;
+    var per = m.per || 4;
+    var nextIn = m.next - age, pos = m.pos;
+    if (nextIn < 0) {
+      var k = Math.ceil(-nextIn / beatMs);
+      nextIn += k * beatMs;
+      pos = (pos + k) % per;
+    }
+    return { beatMs: beatMs, nextIn: nextIn, pos: pos, per: per };
+  }
+
+  // countInPlan lays out a count-in: n counted beats, the first `first` ms
+  // from now and `beatMs` apart, then the start (the take, the lesson, the
+  // demo) one beat after the last, at first + n*beatMs. pos and per place
+  // each counted beat in the bar, for the accent.
+  //
+  // Metronome off, or no fresh grid: one bar of the meter from the press,
+  // at the BPM input's tempo. The browser keeps time and posts the clicks.
+  //
+  // Metronome running: the engine already clicks, so the count-in only
+  // picks where on its grid the start falls. It is the first bar line at
+  // least half a bar from the press (4/4 shown; ▼ is the press, the digits
+  // the countdown, one per click):
+  //
+  //   just after a bar line   | 1 ▼ 2   3   4 | 1
+  //                                 3   2   1   start
+  //
+  //   late in the bar         | 1   2   3 ▼ 4 | 1   2   3   4 | 1
+  //                                         5   4   3   2   1   start
+  //
+  // That is the old bar-from-the-press count-in snapped to the nearest bar
+  // line, so it lasts ½ to 1½ bars (exactly 1 with the metronome off). The
+  // other reading of "next bar line", always the very next one, would start
+  // the take with no warning on a press just before it; always waiting for
+  // a whole bar to count would add up to a bar of waiting for nothing.
+  //
+  // The plan is a snapshot: a tempo edit during the count-in moves the
+  // engine's beats but not these timers. Same rule as N-058, which keeps
+  // the Listen demo at the pace it was counted in at.
+  function countInPlan() {
+    var g = metroGrid();
+    if (!g) {
+      var beats = metroBeatsPerBar();
+      return { beatMs: metroIntervalMs(), first: 0, n: beats, pos: 0, per: beats, onGrid: false };
+    }
+    // Clicks from the next one up to the bar line after it (0 when the
+    // next click is itself the downbeat), plus a bar if that bar line is
+    // less than half a bar away.
+    var n = (g.per - g.pos) % g.per;
+    if (g.nextIn + n * g.beatMs < g.per * g.beatMs / 2) n += g.per;
+    return { beatMs: g.beatMs, first: g.nextIn, n: n, pos: g.pos, per: g.per, onGrid: true };
+  }
+
+  // runCountIn plays a plan. At each counted beat it posts the click itself
+  // unless the metronome is running: a running metronome already sounds
+  // that beat, and a second, phase-shifted stream would smear it. It then
+  // calls onBeat with the beats left (n, n-1, … 1). At the start it calls
+  // done with the beat length. Every timer goes on `timers`, so the caller
+  // cancels the whole count-in by clearing that array.
+  //
+  // The metronome check runs at each beat, not once at the press, so if the
+  // player stops the metronome mid count-in, the browser clicks the rest of
+  // the beats on the same grid and the count still sounds.
+  //
+  // onBeat(n) also runs at once, so the press shows the countdown even when
+  // the first counted click is most of a beat away.
+  function runCountIn(plan, timers, onBeat, done) {
+    onBeat(plan.n);
+    for (var i = 0; i < plan.n; i++) {
+      (function (i) {
+        timers.push(setTimeout(function () {
+          if (!metroOn) post("/api/click", { accent: (plan.pos + i) % plan.per === 0 });
+          onBeat(plan.n - i);
+        }, plan.first + i * plan.beatMs));
+      })(i);
+    }
+    timers.push(setTimeout(function () { done(plan.beatMs); }, plan.first + plan.n * plan.beatMs));
   }
 
   // applyMetroCtl shows another tab's metronome change ("ctl" push). The

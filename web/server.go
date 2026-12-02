@@ -157,11 +157,19 @@ func Start(cfg *config.Config, engine *audio.Engine, st *store.Store) error {
 // beats (N-021). A frame every 80 ms is too coarse to flash on arrival, so
 // the frame says when the next beat is due and the tab schedules the flash
 // itself; each frame re-aims that timer.
+//
+// The record and tutorial count-ins use the same frame to land on the
+// running metronome's bar line (N-057, N-059): from the next beat's time
+// and bar position they project the beats after it, and that projection
+// needs the beat length. BPM is the engine's tempo, already clamped, rather
+// than the tab's BPM input, which can hold a half-typed value ("1" on the
+// way to "110") the engine never received.
 type metroInfo struct {
 	Beat uint64  `json:"beat"` // beats sounded this run; 0 = not started yet
 	Pos  int     `json:"pos"`  // bar position of the next beat; 0 = accent
 	Per  int     `json:"per"`  // beats per bar
 	Next float64 `json:"next"` // ms until the next beat; -1 = unknown
+	BPM  float64 `json:"bpm"`  // the engine's tempo; one beat = 60000/BPM ms
 }
 
 // meterLoop broadcasts console levels ~12.5 times per second — fast enough
@@ -317,7 +325,7 @@ func (srv *Server) metroFrame() *metroInfo {
 		return nil
 	}
 	pos := srv.engine.MetronomePos()
-	mi := &metroInfo{Beat: pos.Beat, Pos: pos.BarPos, Per: st.Beats, Next: -1}
+	mi := &metroInfo{Beat: pos.Beat, Pos: pos.BarPos, Per: st.Beats, Next: -1, BPM: st.BPM}
 	// Beat 0: the callback hasn't run a block of this run yet (just
 	// started, or no audio device, as in the UI harness), so the countdown
 	// is stale. "Unknown" keeps tabs from flashing on it.

@@ -81,3 +81,34 @@ func TestInitMetronome(t *testing.T) {
 		})
 	}
 }
+
+// TestMetroFrameCarriesTempo (N-057, N-059): while the metronome runs, the
+// meter frame carries the engine's own tempo next to the beat position, so a
+// count-in can project the beats after the next one and land on the bar
+// line. The engine clamps the tempo, and the frame reports the clamped
+// value, not the request. Off, the frame has no metronome part at all.
+func TestMetroFrameCarriesTempo(t *testing.T) {
+	eng := audio.NewEngine(&config.Config{ChannelCount: 1, SampleRate: 48000, BlockSize: 256})
+	srv := &Server{engine: eng}
+
+	if mi := srv.metroFrame(); mi != nil {
+		t.Fatalf("metronome off: frame part %+v, want nil", mi)
+	}
+
+	eng.SetMetronome(audio.MetroState{On: true, BPM: 96.5, Beats: 3})
+	mi := srv.metroFrame()
+	if mi == nil {
+		t.Fatal("metronome on: no frame part")
+	}
+	// No audio callback runs in a test, so the clock hasn't started: Next
+	// stays "unknown", which tells a count-in to fall back to its own timer.
+	want := metroInfo{Beat: 0, Pos: 0, Per: 3, Next: -1, BPM: 96.5}
+	if *mi != want {
+		t.Fatalf("frame part %+v, want %+v", *mi, want)
+	}
+
+	eng.SetMetronome(audio.MetroState{On: true, BPM: 1000, Beats: 4})
+	if mi := srv.metroFrame(); mi == nil || mi.BPM != audio.MetroMaxBPM {
+		t.Fatalf("clamped tempo: frame part %+v, want BPM %v", mi, audio.MetroMaxBPM)
+	}
+}

@@ -39,16 +39,6 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   `tour.seen` is one global flag, which the doc judged right for now.
   Contingent.
 
-- **N-046** · raised `2026-1118-0719-reliability-pass` · value low
-  `PolySynth` spends one `math.Sin` per partial per voice per sample. Since
-  the N-003 presets that is up to eight (pad, pluck): ~214 µs per 256-frame
-  block at 16 voices, ~4% of the block on an M3
-  (`BenchmarkPolySynthFullPool`). Chebyshev recursion no longer fits, since
-  bell and the pad's detuned pairs are inharmonic. A per-partial phasor
-  rotation (one complex multiply, periodic renormalization) or per-preset
-  wavetables for the harmonic presets would cut it several-fold. Only worth
-  it if voice count grows or slower CPUs show it.
-
 - **N-057** · raised `2026-1201-1856-n021-engine-beat-clock` · value low
   With the beat clock now in the engine (N-021), the record count-in could
   start the take on the running metronome's next downbeat instead of a
@@ -195,6 +185,17 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-046** · raised `2026-1118-0719-reliability-pass` · closed 2026-12-01, 2026-1201-1924-n046-polysynth-phasor
+  Each partial is a phasor rotated by a fixed step per sample (one complex
+  multiply) instead of a `math.Sin`; works for inharmonic ratios, so no
+  wavetables. Step cos/sin latched at note-on. No renormalization: `Read`
+  reseeds each phasor from the phase accumulator with one `Sincos` per
+  block and advances phase by inc·frames rendered, so drift never spans
+  more than a block. `BenchmarkPolySynthFullPool`: ~220 → ~42 µs per
+  256-frame block (4.2% → 0.79% rt, M3). Test:
+  `TestPolySynthPhasorMatchesExactSine` (40 s pad hold, block sizes
+  1…4096, vs direct `math.Sin`; mutation-checked); piano tone test still
+  matches to 1e-6.
 - **N-031** · raised `2026-0811-2014-soundcraft-ui24r-console-restyle` · closed 2026-12-01, 2026-1201-1919-n031-plugin-module-family
   Built ahead of a consumer, as the user chose after the premise check
   showed none of the five modules wants one. Optional

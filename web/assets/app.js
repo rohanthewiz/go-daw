@@ -1308,6 +1308,12 @@
     // The toggle is read here (not at the call sites) so both Start and
     // Listen honor it through one gate; when off, done() runs synchronously —
     // the lesson arms on the same click, nothing pending to cancel.
+    // Splitting the gate (Listen always counting in, only Start obeying the
+    // box) was considered and declined (N-023): the box's tooltip promises
+    // "a lesson or demo", clicks before a demo after unchecking it would read
+    // as the setting not taking, and Listen's count-in runs at the metronome
+    // tempo while the demo then plays at the lesson's own step lengths, so
+    // keeping it would not even set the demo's pace.
     //
     // Length is one bar of the metronome's meter (#metro-beats), as the
     // record count-in already counts: 3/4 counts "3 2 1", 6/8 six clicks.

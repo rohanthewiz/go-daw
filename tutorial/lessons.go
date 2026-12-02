@@ -13,10 +13,19 @@ import (
 // Step is one unit of a lesson: the set of MIDI notes that must be held
 // together (one note for melodies, several for chords), a short label shown
 // in the progress strip, and how long demo playback should sound it.
+//
+// Length is in beats, not milliseconds, so the demo plays at the tempo the
+// player set on the metronome — the same tempo the Listen count-in clicks
+// at. With fixed milliseconds (the previous scheme: an `Ms int` field sent
+// as "ms", melody quarters at 400 ms, i.e. 150 BPM) the count-in set one
+// pace and the demo then played another (N-058). The client converts with
+// the metronome's beat interval, so slowing the metronome also slows the
+// demo, which is what a learner wants. float64 leaves room for eighth notes
+// (0.5) without another schema change.
 type Step struct {
-	Notes []int  `json:"notes"`
-	Label string `json:"label"`
-	Ms    int    `json:"ms"`
+	Notes []int   `json:"notes"`
+	Label string  `json:"label"`
+	Beats float64 `json:"beats"`
 }
 
 // Lesson groups ordered steps under a name and a one-line instruction.
@@ -60,35 +69,35 @@ func midi(name string) int {
 // note builds a single-pitch melody step. The label drops the octave digit
 // ("C4" → "C") because beginners read plain letter names; the strip order
 // already conveys direction.
-func note(name string, ms int) Step {
+func note(name string, beats float64) Step {
 	label := strings.TrimRight(strings.TrimSuffix(name, "#"), "0123456789")
 	if strings.Contains(name, "#") {
 		label += "#"
 	}
-	return Step{Notes: []int{midi(name)}, Label: label, Ms: ms}
+	return Step{Notes: []int{midi(name)}, Label: label, Beats: beats}
 }
 
 // chord builds a hold-together step with an explicit display label ("Am").
-func chord(label string, ms int, names ...string) Step {
+func chord(label string, beats float64, names ...string) Step {
 	ns := make([]int, len(names))
 	for i, n := range names {
 		ns[i] = midi(n)
 	}
-	return Step{Notes: ns, Label: label, Ms: ms}
+	return Step{Notes: ns, Label: label, Beats: beats}
 }
 
-// melody expands space-separated pitch names into quarter-note (400ms) demo
-// steps; a trailing "-" marks a held note played at double length. This keeps
-// tunes readable as one line instead of dozens of note() calls.
+// melody expands space-separated pitch names into one-beat (quarter-note)
+// demo steps; a trailing "-" marks a held note played for two beats. This
+// keeps tunes readable as one line instead of dozens of note() calls.
 func melody(names string) []Step {
 	var steps []Step
 	for tok := range strings.FieldsSeq(names) {
-		ms := 400
+		beats := 1.0
 		if strings.HasSuffix(tok, "-") {
-			ms = 800
+			beats = 2
 			tok = strings.TrimSuffix(tok, "-")
 		}
-		steps = append(steps, note(tok, ms))
+		steps = append(steps, note(tok, beats))
 	}
 	return steps
 }
@@ -97,6 +106,12 @@ func melody(names string) []Step {
 // authored to fit within the piano's visible two-octave window once the
 // client shifts the base to the lesson's lowest C, so guides are always
 // on-screen.
+//
+// Chord steps last two beats and the closing chord a full 4/4 bar. In the
+// millisecond scheme they were 900 ms and 1200 ms (2¼ and 3 beats at the
+// melodies' 400 ms beat); whole beats keep every chord change on a click
+// when the metronome plays along, and the long last chord reads as an
+// ending.
 var builtin = []Lesson{
 	{
 		Name:  "1 · First Steps",
@@ -127,21 +142,21 @@ var builtin = []Lesson{
 		Name: "6 · First Chords",
 		Desc: "Triads: hold every highlighted key down at the same time.",
 		Steps: []Step{
-			chord("C", 900, "C4", "E4", "G4"),
-			chord("F", 900, "F4", "A4", "C5"),
-			chord("G", 900, "G4", "B4", "D5"),
-			chord("C", 1200, "C4", "E4", "G4"),
+			chord("C", 2, "C4", "E4", "G4"),
+			chord("F", 2, "F4", "A4", "C5"),
+			chord("G", 2, "G4", "B4", "D5"),
+			chord("C", 4, "C4", "E4", "G4"),
 		},
 	},
 	{
 		Name: "7 · Pop Progression",
 		Desc: "The I–V–vi–IV progression behind a thousand songs.",
 		Steps: []Step{
-			chord("C", 900, "C4", "E4", "G4"),
-			chord("G", 900, "G4", "B4", "D5"),
-			chord("Am", 900, "A4", "C5", "E5"),
-			chord("F", 900, "F4", "A4", "C5"),
-			chord("C", 1200, "C4", "E4", "G4"),
+			chord("C", 2, "C4", "E4", "G4"),
+			chord("G", 2, "G4", "B4", "D5"),
+			chord("Am", 2, "A4", "C5", "E5"),
+			chord("F", 2, "F4", "A4", "C5"),
+			chord("C", 4, "C4", "E4", "G4"),
 		},
 	},
 }

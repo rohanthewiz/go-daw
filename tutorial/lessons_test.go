@@ -33,7 +33,7 @@ func TestCatalogInvariants(t *testing.T) {
 
 		low := 128
 		for _, s := range l.Steps {
-			if len(s.Notes) == 0 || s.Label == "" || s.Ms <= 0 {
+			if len(s.Notes) == 0 || s.Label == "" || s.Beats <= 0 {
 				t.Fatalf("lesson %q: step %+v missing notes, label, or duration", l.Name, s)
 			}
 			for _, n := range s.Notes {
@@ -50,6 +50,33 @@ func TestCatalogInvariants(t *testing.T) {
 					t.Errorf("lesson %q: note %d outside visible window %d..%d",
 						l.Name, n, base, base+24)
 				}
+			}
+		}
+	}
+}
+
+// TestStepLengthsInBeats pins the beat unit the client multiplies by the
+// metronome's beat interval (N-058): a plain melody token is one beat, a
+// held one ("C4-") two. If these drift, the Listen demo stops landing on
+// the clicks its count-in just played.
+func TestStepLengthsInBeats(t *testing.T) {
+	got := melody("C4 E4- G4")
+	want := []float64{1, 2, 1}
+	if len(got) != len(want) {
+		t.Fatalf("melody produced %d steps, want %d", len(got), len(want))
+	}
+	for i, s := range got {
+		if s.Beats != want[i] {
+			t.Errorf("step %d (%s): %v beats, want %v", i, s.Label, s.Beats, want[i])
+		}
+	}
+
+	// Every built-in step is a whole number of beats, so with the metronome
+	// playing along each step change falls on a click.
+	for _, l := range Lessons() {
+		for i, s := range l.Steps {
+			if s.Beats != float64(int(s.Beats)) {
+				t.Errorf("lesson %q step %d: %v beats is not a whole beat", l.Name, i, s.Beats)
 			}
 		}
 	}

@@ -1310,10 +1310,16 @@
     // the lesson arms on the same click, nothing pending to cancel.
     // Splitting the gate (Listen always counting in, only Start obeying the
     // box) was considered and declined (N-023): the box's tooltip promises
-    // "a lesson or demo", clicks before a demo after unchecking it would read
-    // as the setting not taking, and Listen's count-in runs at the metronome
-    // tempo while the demo then plays at the lesson's own step lengths, so
-    // keeping it would not even set the demo's pace.
+    // "a lesson or demo", and clicks before a demo after unchecking it would
+    // read as the setting not taking. (A third reason then — Listen's
+    // count-in ran at the metronome tempo while the demo played fixed
+    // millisecond steps — went away with N-058: steps are now in beats.)
+    //
+    // done receives the beat interval the count-in used, on both paths, so
+    // the Listen demo plays at exactly the pace it was counted in at. Reading
+    // metroIntervalMs() again inside done would pick up a BPM edit made
+    // during the count-in and start the demo at a pace the clicks never
+    // gave. Start ignores the argument: the player sets their own pace.
     //
     // Length is one bar of the metronome's meter (#metro-beats), as the
     // record count-in already counts: 3/4 counts "3 2 1", 6/8 six clicks.
@@ -1323,9 +1329,9 @@
     var tutCountBox = document.getElementById("tut-countin");
 
     function countIn(done) {
-      if (tutCountBox && !tutCountBox.checked) return done();
-      var n = metroBeatsPerBar();
       var intervalMs = metroIntervalMs();
+      if (tutCountBox && !tutCountBox.checked) return done(intervalMs);
+      var n = metroBeatsPerBar();
       for (var i = 0; i < n; i++) {
         (function (i) {
           demoTimers.push(setTimeout(function () {
@@ -1337,7 +1343,7 @@
           }, i * intervalMs));
         })(i);
       }
-      demoTimers.push(setTimeout(done, n * intervalMs));
+      demoTimers.push(setTimeout(function () { done(intervalMs); }, n * intervalMs));
     }
 
     function startLesson() {
@@ -1421,6 +1427,16 @@
     // Listen mode: schedule the whole lesson up front with plain timeouts.
     // Timing is display-grade, not sequencer-grade — fine for "hear how it
     // goes". Notes release slightly early so repeats re-strike audibly.
+    //
+    // Step lengths are in beats (N-058) and become milliseconds here at the
+    // count-in's beat interval, so the demo keeps the pace the clicks set
+    // and follows the metronome's BPM. Previous scheme, kept for reference —
+    // fixed lesson milliseconds, independent of the metronome:
+    //   var dur = s.ms || 400;
+    //
+    // The early release is 80 ms, capped at half the step: at 300 BPM a
+    // beat is 200 ms, and a future half-beat step (100 ms) would otherwise
+    // sound for only 20 ms.
     function playDemo() {
       var lesson = tutLesson();
       if (!lesson) return;
@@ -1430,18 +1446,19 @@
       fitBase(lesson);
       buildStrip(lesson);
       demoOn = true; // spans the count-in too, keeping stray play out of the checker
-      countIn(function () {
+      countIn(function (beatMs) {
         tutMsg.textContent = "Listen…";
         var t = 0;
         lesson.steps.forEach(function (s, i) {
-          var dur = s.ms || 400;
+          var dur = (s.beats || 1) * beatMs;
+          var release = Math.min(80, dur / 2);
           demoTimers.push(setTimeout(function () {
             stripCursor(i);
             s.notes.forEach(function (n) { demoSounding[n] = true; noteOn(n, 0.7); });
           }, t));
           demoTimers.push(setTimeout(function () {
             s.notes.forEach(function (n) { delete demoSounding[n]; noteOff(n); });
-          }, t + dur - 80));
+          }, t + dur - release));
           t += dur;
         });
         demoTimers.push(setTimeout(function () {

@@ -34,10 +34,7 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
 
 ## Open
 
-- **N-027** · raised `2026-0808-1332-getting-started-tour` · value low
-  Per-section tour state if the tour ever gains chapters worth re-running;
-  `tour.seen` is one global flag, which the doc judged right for now.
-  Contingent.
+Nothing open.
 
 ## Validate
 
@@ -173,6 +170,15 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-027** · raised `2026-0808-1332-getting-started-tour` · closed 2026-12-01, 2026-1201-2333-n027-tour-whats-new
+  The premise had not arrived (same 7 sections, 34 steps as at raising;
+  N-028's picker already re-runs a section), and the user chose to build a
+  what's-new run instead. `tour.seen` now holds a catalog version ("1" =
+  the original tour, so stored values carry over); steps tagged `Since`
+  open the tour once for a returning reader on just those steps, scoped
+  count/dots/Done, "· new" in the section picker. Tests:
+  `TestNewSectionsAreTagged`, `TestVersion`, `TestTourSeenSetting`;
+  headless against a scratch v2 catalog.
 - **N-060** · raised `2026-1201-1933-n059-n057-countin-on-metronome-grid` · closed 2026-12-01, 2026-1201-2319-n060-countin-follows-engine-grid
   Count-in and demo events are keyed to engine beat indexes on a beat
   clock that each meter frame re-anchors (`beatSchedule`, one timer aimed

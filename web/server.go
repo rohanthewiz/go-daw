@@ -75,22 +75,47 @@ func Start(cfg *config.Config, engine *audio.Engine, st *store.Store) error {
 		}),
 	}
 
-	s := rweb.NewServer(rweb.ServerOptions{
-		Address: cfg.HTTPAddr,
-		Verbose: false,
-		// Every request body here is a small JSON command (a note, a param,
-		// a scene name); nothing uploads files. rweb refuses a
-		// Content-Length over the cap with 413 before any handler runs and
-		// without allocating for it, and cuts a chunked body off at the cap.
-		// Its default is 100 MB, which would let any client on the LAN make
-		// the audio process buffer that much per request.
-		MaxRequestBodySize: maxRequestBody,
-	})
+	s := srv.httpServer(rweb.ServerOptions{Address: cfg.HTTPAddr})
+
+	// Before serving: the page renders the metronome from the engine.
+	srv.initMetronome()
+
+	go srv.meterLoop()
+
+	// Say who can reach the console (N-039). There's no login, so LAN mode
+	// means every machine on the network can drive it. That is worth a
+	// warning, since it is either deliberate (a tablet control surface) or a
+	// config mistake.
+	if bindsLoopbackOnly(cfg.HTTPAddr) {
+		logger.Info("Web UI listening (this computer only)", "addr", cfg.HTTPAddr,
+			"lan", "start with -addr :8000 to use a tablet or another machine as a control surface")
+	} else {
+		logger.WarnF("Web UI listening on %s: any machine on the network can control the console (no login). Use -addr 127.0.0.1:8000 to keep it local.", cfg.HTTPAddr)
+	}
+	return s.Run()
+}
+
+// httpServer builds the rweb server: options, middleware and every route.
+// Split from Start so a test can serve the real route table and middleware
+// on a random port (opts.Address "127.0.0.1:0", opts.ReadyChan) without the
+// meter loop or a fixed address. opts carries the address; the body cap is
+// set here for every caller.
+func (srv *Server) httpServer(opts rweb.ServerOptions) *rweb.Server {
+	opts.Verbose = false
+	// Every request body here is a small JSON command (a note, a param,
+	// a scene name); nothing uploads files. rweb refuses a Content-Length
+	// over the cap with 413 before any handler runs and without allocating
+	// for it, and cuts a chunked body off at the cap. Its default is 100 MB,
+	// which would let any client on the LAN make the audio process buffer
+	// that much per request.
+	opts.MaxRequestBodySize = maxRequestBody
+	s := rweb.NewServer(opts)
+
 	// recoverPanics first so it wraps everything after it, including the
 	// origin check and request logging. The loopback Host check (N-039)
 	// joins only when the bind address is local-only; see loopbackHostOnly.
 	mw := []rweb.Handler{recoverPanics}
-	if bindsLoopbackOnly(cfg.HTTPAddr) {
+	if bindsLoopbackOnly(opts.Address) {
 		mw = append(mw, loopbackHostOnly)
 	}
 	mw = append(mw, sameOriginWrites, rweb.RequestInfo)
@@ -101,6 +126,9 @@ func Start(cfg *config.Config, engine *audio.Engine, st *store.Store) error {
 	s.Get("/styles.css", func(ctx rweb.Context) error { return rweb.CSS(ctx, srv.css) })
 	s.Get("/assets/app.js", func(ctx rweb.Context) error { return rweb.JS(ctx, appJS) })
 	s.Get("/events", srv.hub.Handler(s))
+	// Piano notes and the pedal, one socket per tab (N-001, play.go). A
+	// GET handshake, so it passes the middleware above like any route.
+	s.WebSocketWithOptions("/ws/play", playSocketOptions, srv.playSocket)
 
 	// Control API
 	api := s.Group("/api")
@@ -134,23 +162,7 @@ func Start(cfg *config.Config, engine *audio.Engine, st *store.Store) error {
 	api.Post("/click", srv.clickHandler)
 	api.Post("/metronome", srv.metronomeHandler)
 	api.Post("/setting", srv.settingHandler)
-
-	// Before serving: the page renders the metronome from the engine.
-	srv.initMetronome()
-
-	go srv.meterLoop()
-
-	// Say who can reach the console (N-039). There's no login, so LAN mode
-	// means every machine on the network can drive it. That is worth a
-	// warning, since it is either deliberate (a tablet control surface) or a
-	// config mistake.
-	if bindsLoopbackOnly(cfg.HTTPAddr) {
-		logger.Info("Web UI listening (this computer only)", "addr", cfg.HTTPAddr,
-			"lan", "start with -addr :8000 to use a tablet or another machine as a control surface")
-	} else {
-		logger.WarnF("Web UI listening on %s: any machine on the network can control the console (no login). Use -addr 127.0.0.1:8000 to keep it local.", cfg.HTTPAddr)
-	}
-	return s.Run()
+	return s
 }
 
 // metroInfo lets every tab flash the CLICK key in step with the engine's

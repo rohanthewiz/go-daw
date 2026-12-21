@@ -644,7 +644,10 @@
   // ---- virtual piano -------------------------------------------------------
   // Note events bypass debounced() on purpose: unlike a fader stream, every
   // key event matters and order must hold (a swallowed note-off is a stuck
-  // note). The server side is wait-free, so per-keypress POSTs are cheap.
+  // note). They travel over the play socket (N-001, web/play.go): one open
+  // WebSocket per tab, so each key is one small frame instead of an HTTP
+  // round trip, and one ordered stream. Per-note POSTs remain the fallback
+  // while the socket is connecting or reconnecting.
 
   // pianoRemote is set below when the page has a piano: the SSE "note"
   // handler calls it to light keys other tabs are playing (N-004).
@@ -722,17 +725,81 @@
     // old one ringing.
     var sounding = {};
 
-    // noteChains orders the posts for each channel+note pair. Every note
-    // is its own fetch, and the browser spreads them over parallel
-    // connections the server handles concurrently, so a quick tap (drum pad,
-    // staccato) could land its note-off *before* its note-on: the off is a
-    // no-op and the on then sustains forever. Chaining per pair keeps that
-    // order without serializing a chord's different notes behind each other.
+    // -- play socket (N-001) --
+    // Notes and the pedal go out over one WebSocket while it is open:
+    //
+    //   key event ─► playSend(msg) ─ socket open? ─ yes ─► ws.send (no reply
+    //                                     │                unless refused)
+    //                                     no
+    //                                     ▼
+    //                     POST /api/channel/N/note (the old path)
+    //
+    // The server reads the socket in one goroutine, so its messages arrive
+    // in the order sent; the per-key chains below are only for POSTs. The
+    // socket says which tab it is once ("hello"), since a browser can't set
+    // X-Tab-Id on a WebSocket. It reconnects by itself with backoff; failing
+    // that, every note still goes by POST, which toasts if the server is
+    // really gone, so the socket itself never toasts. The server releases
+    // whatever this tab was holding when the socket ends, which is what
+    // keeps a tablet that drops off Wi-Fi mid-chord from leaving notes
+    // ringing.
+    var playWS = null, playRetryMs = 500;
+    function connectPlay() {
+      if (typeof WebSocket === "undefined") return;
+      var ws;
+      try {
+        ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/play");
+      } catch (_) { return; }
+      playWS = ws;
+      ws.onopen = function () {
+        ws.send(JSON.stringify({ t: "hello", tab: tabId }));
+        playRetryMs = 500;
+      };
+      // The only message the server sends: a refused note or pedal, with
+      // the same text a refused POST's body would carry.
+      ws.onmessage = function (e) {
+        var m;
+        try { m = JSON.parse(e.data); } catch (_) { return; }
+        if (m && m.t === "err") {
+          console.error("play socket:", m.msg);
+          toast(String(m.msg || "Note refused").slice(0, 300), "error");
+        }
+      };
+      ws.onclose = function () {
+        if (playWS !== ws) return;
+        playWS = null;
+        setTimeout(connectPlay, playRetryMs);
+        playRetryMs = Math.min(playRetryMs * 2, 5000);
+      };
+    }
+    // playSend sends msg over the socket if it is open, and says whether it
+    // did; the caller POSTs instead when it didn't.
+    function playSend(msg) {
+      if (!playWS || playWS.readyState !== 1) return false; // 1 = OPEN
+      try { playWS.send(JSON.stringify(msg)); } catch (_) { return false; }
+      return true;
+    }
+    connectPlay();
+
+    // noteChains orders the POSTs for each channel+note pair. Every POST is
+    // its own fetch, and the browser spreads them over parallel connections
+    // the server handles concurrently, so a quick tap (drum pad, staccato)
+    // could land its note-off *before* its note-on: the off is a no-op and
+    // the on then sustains forever. Chaining per pair keeps that order
+    // without serializing a chord's different notes behind each other.
+    //
+    // A key whose POST is still in flight keeps chaining even once the
+    // socket is open: its next event waits for that POST's response (the
+    // server has applied it by then) and then goes by socket. Sending
+    // straight away could overtake it, the same race on a different road.
     var noteChains = {};
     function postNote(ch, body) {
       var key = ch + ":" + body.note;
+      var msg = { t: "note", ch: parseInt(ch, 10), note: body.note, on: body.on, velocity: body.velocity || 0 };
+      if (!noteChains[key] && playSend(msg)) return;
       var prev = noteChains[key] || Promise.resolve();
       var next = prev.then(function () {
+        if (playSend(msg)) return null;
         return post("/api/channel/" + ch + "/note", body);
       });
       noteChains[key] = next;
@@ -764,6 +831,7 @@
       pedalDown = down;
       var ch = down ? pianoCh() : (pedalCh || pianoCh());
       pedalCh = down ? ch : null;
+      if (playSend({ t: "pedal", ch: parseInt(ch, 10), down: down })) return;
       post("/api/channel/" + ch + "/pedal", { down: down });
     }
 

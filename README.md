@@ -3,7 +3,7 @@
 A web-controlled digital audio workstation / mixing console in Go for macOS.
 
 ```
-┌─────────┐   HTTP/SSE   ┌─────────┐  atomics  ┌──────────────┐
+┌─────────┐ HTTP/SSE/WS  ┌─────────┐  atomics  ┌──────────────┐
 │ browser │◄────────────►│  web    │◄─────────►│ audio engine │──► speakers
 │ mixer UI│              │ (rweb)  │           │ (miniaudio)  │◄── mic/interface
 └─────────┘              └────┬────┘           └──────┬───────┘
@@ -80,6 +80,13 @@ control surface, start with `-addr :8000` (or set `"httpAddr": ":8000"` in
 startup logs a warning saying so. While bound to loopback, requests whose
 `Host` header isn't `localhost` or a loopback IP are refused, which stops a
 web page from reaching the console through DNS rebinding.
+
+Piano notes and the sustain pedal travel over one WebSocket per tab
+(`/ws/play`) rather than a POST per key, which matters most for a tablet on
+Wi-Fi: each key is one small frame, in order. If a device drops off the
+network with keys down, the server releases them within about ten seconds
+instead of leaving them ringing. While the socket reconnects, notes go by
+POST as before. The socket refuses cross-origin pages, like POSTs.
 
 In either mode, file-backed sources load only from their folders: WAVs from
 `samples/` and `recordings/`, SoundFont banks from `soundbanks/`, MIDI songs
@@ -267,7 +274,7 @@ record/       SPSC ring, WAV writer, recorder lifecycle
 store/        bytdb scene persistence
 tour/         built-in getting-started tour (pure data, served as JSON)
 tutorial/     built-in piano lesson catalog (pure data, served as JSON)
-web/          rweb server, handlers, SSE meters, element UI, styl styles
+web/          rweb server, handlers, SSE meters, play socket, element UI, styl styles
 plugins/src/  example external plugins (flanger, bass_xpander, cross_fader)
 ```
 

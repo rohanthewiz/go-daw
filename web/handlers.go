@@ -38,8 +38,17 @@ func ok(ctx rweb.Context) error {
 func (srv *Server) channel(ctx rweb.Context) (*mixer.Channel, error) {
 	idStr := ctx.Request().Param("id")
 	id, err := strconv.Atoi(idStr)
-	if err != nil || id < 1 || id > len(srv.engine.Console.Channels) {
+	if err != nil {
 		return nil, serr.New("invalid channel id", "id", idStr)
+	}
+	return srv.channelByID(id)
+}
+
+// channelByID resolves a 1-based channel number, as the play socket carries
+// it in each message rather than in a path (play.go).
+func (srv *Server) channelByID(id int) (*mixer.Channel, error) {
+	if id < 1 || id > len(srv.engine.Console.Channels) {
+		return nil, serr.New("invalid channel id", "id", strconv.Itoa(id))
 	}
 	return srv.engine.Console.Channels[id-1], nil
 }
@@ -403,6 +412,9 @@ type noteReq struct {
 // Deliberately bypasses the debounced param path: every keypress matters, and
 // PolySynth's internal lock-free ring makes each call wait-free with respect
 // to the audio thread, so there is nothing to coalesce.
+//
+// Tabs send notes over the play socket when it is open (play.go); this POST
+// is their fallback while it (re)connects, and the route scripts use.
 func (srv *Server) noteHandler(ctx rweb.Context) error {
 	ch, err := srv.channel(ctx)
 	if err != nil {
@@ -412,8 +424,23 @@ func (srv *Server) noteHandler(ctx rweb.Context) error {
 	if err != nil {
 		return fail(ctx, err, 400)
 	}
+	if status, err := srv.applyNote(tabID(ctx), ch.ID, req); err != nil {
+		return fail(ctx, err, status)
+	}
+	return ok(ctx)
+}
+
+// applyNote is a note event from either path, the POST above or the play
+// socket: validate, play it, and push it to the other tabs. src is the
+// sending tab's ID for the push ("" when unknown). A refusal comes back with
+// the HTTP status the POST answers it with; the socket sends its message.
+func (srv *Server) applyNote(src string, chID int, req noteReq) (int, error) {
+	ch, err := srv.channelByID(chID)
+	if err != nil {
+		return 400, err
+	}
 	if req.Note < 0 || req.Note > 127 {
-		return fail(ctx, serr.New("note out of range", "note", strconv.Itoa(req.Note)), 400)
+		return 400, serr.New("note out of range", "note", strconv.Itoa(req.Note))
 	}
 	// Any NotePlayer will do — PolySynth and SFSynth share the interface, so
 	// the piano/tutorial work identically over either instrument.
@@ -421,15 +448,15 @@ func (srv *Server) noteHandler(ctx rweb.Context) error {
 	if !isSynth {
 		// 409 (not 400) so the client can distinguish "wrong source type" —
 		// e.g. someone swapped the source mid-performance — from a bad request.
-		return fail(ctx, serr.New("channel source is not a synth", "channel", strconv.Itoa(ch.ID)), 409)
+		return 409, serr.New("channel source is not a synth", "channel", strconv.Itoa(ch.ID))
 	}
 	if req.On {
 		syn.NoteOn(req.Note, req.Velocity)
 	} else {
 		syn.NoteOff(req.Note)
 	}
-	srv.pushNote(ctx, ch.ID, req.Note, req.On)
-	return ok(ctx)
+	srv.pushNote(src, ch.ID, req.Note, req.On)
+	return 0, nil
 }
 
 type pedalReq struct {
@@ -439,6 +466,7 @@ type pedalReq struct {
 // pedalHandler feeds sustain-pedal (CC64) events to the channel's instrument.
 // Separate from noteHandler because a pedal event has no note number and a
 // different capability check: sources opt in via Sustainer, not NotePlayer.
+// Like notes, it is the play socket's fallback (play.go).
 func (srv *Server) pedalHandler(ctx rweb.Context) error {
 	ch, err := srv.channel(ctx)
 	if err != nil {
@@ -448,14 +476,26 @@ func (srv *Server) pedalHandler(ctx rweb.Context) error {
 	if err != nil {
 		return fail(ctx, err, 400)
 	}
+	if status, err := srv.applyPedal(ch.ID, req.Down); err != nil {
+		return fail(ctx, err, status)
+	}
+	return ok(ctx)
+}
+
+// applyPedal is a pedal event from either path; see applyNote.
+func (srv *Server) applyPedal(chID int, down bool) (int, error) {
+	ch, err := srv.channelByID(chID)
+	if err != nil {
+		return 400, err
+	}
 	sus, canSustain := ch.Source().(source.Sustainer)
 	if !canSustain {
-		// 409 mirrors noteHandler: "this source can't do that" is a state
+		// 409 mirrors applyNote: "this source can't do that" is a state
 		// conflict, not a malformed request.
-		return fail(ctx, serr.New("channel source has no sustain pedal", "channel", strconv.Itoa(ch.ID)), 409)
+		return 409, serr.New("channel source has no sustain pedal", "channel", strconv.Itoa(ch.ID))
 	}
-	sus.Sustain(req.Down)
-	return ok(ctx)
+	sus.Sustain(down)
+	return 0, nil
 }
 
 func (srv *Server) channelSourceHandler(ctx rweb.Context) error {

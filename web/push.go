@@ -39,7 +39,8 @@ import (
 //     its stream was closed) resyncs by reloading, which the "stale" toast
 //     and the visibility handler cover.
 //   - The originating tab is named in `src` (the X-Tab-Id header app.js sends
-//     with every POST) instead of being left out of the broadcast. A linked
+//     with every POST, or the play socket's hello for notes: play.go)
+//     instead of being left out of the broadcast. A linked
 //     module param changes controls in the *same* tab (another channel's
 //     cross_fader), so that tab needs the event too; it only skips the one
 //     control it sent, which it already shows and may still be dragging.
@@ -113,7 +114,11 @@ func (srv *Server) pushCtl(ctx rweb.Context, changes ...ctlChange) {
 // pushNote broadcasts a piano key event so other tabs can light the key.
 // Notes carry no gen: a missed key light is gone a moment later anyway,
 // and counting notes would make every lost one look like a missed control.
-func (srv *Server) pushNote(ctx rweb.Context, ch, note int, on bool) {
+//
+// src is the playing tab's ID, passed in rather than read from a request:
+// notes arrive over the play socket too (play.go), which names its tab once
+// when it opens rather than on every message.
+func (srv *Server) pushNote(src string, ch, note int, on bool) {
 	if srv.hub.ClientCount() == 0 {
 		return
 	}
@@ -122,7 +127,7 @@ func (srv *Server) pushNote(ctx rweb.Context, ch, note int, on bool) {
 		Ch   int    `json:"ch"`
 		Note int    `json:"note"`
 		On   bool   `json:"on"`
-	}{tabID(ctx), ch, note, on})
+	}{src, ch, note, on})
 }
 
 // Values of pushStale's what.

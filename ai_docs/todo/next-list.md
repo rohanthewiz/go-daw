@@ -30,7 +30,7 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (Closed, Non-goals, or a move between the three).
 - Open, Validate and Roadmap each stay in ID order.
 
-**Next ID:** N-062
+**Next ID:** N-063
 
 ## Open
 
@@ -119,6 +119,16 @@ defect.
   log. Turn Wi-Fi back on: the socket reconnects and notes go by socket
   again.
 
+- **N-062** · raised `2026-1221-0013-n013-lesson-takes` · value low
+  Record real lesson passes with Rec lit (N-013) in the running app, with
+  sound. The UI harness has no audio device, so every take checked was 0 s
+  of silence. By ear: the WAV starts before the first note and keeps the
+  last note's ring-out (tail = last step's beats + 1.2 s). Load the `.mid`
+  on a MIDI-player channel and hear the same pass on the same instrument,
+  pedal included, in drums mode with a kit too. Open the `.mid` in a DAW:
+  bars at the count-in tempo in 4/4, 3/4 and 6/8, starting near a
+  downbeat. Press REC mid-pass and get both files.
+
 ## Roadmap
 
 Wanted but deferred. Seeded from the items session docs filed under
@@ -149,10 +159,6 @@ Wanted but deferred. Seeded from the items session docs filed under
   Lesson unlock ordering. The rest of the original "per-user progress
   persistence" item shipped in `1603309` (`store/progress.go`).
 
-- **N-013** · raised `2026-0729-1927-piano-tutorial` · value low
-  MIDI-out lesson recording: capture a player's pass into a scene/WAV via the
-  existing recorder.
-
 ## Non-goals
 
 - **N-034** · declined `2026-0808-1332-getting-started-tour` — Tour steps that
@@ -180,6 +186,17 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-013** · raised `2026-0729-1927-piano-tutorial` · closed 2026-12-21, 2026-1221-0013-n013-lesson-takes
+  Taken from Roadmap. A Rec key on the tutorial panel records each pass,
+  from arming to a tail after the last step: the mix through the REC
+  recorder (`lesson-<slug>-<stamp>.wav`) and the notes and pedal, captured
+  server-side in `applyNote`/`applyPedal`, as a `.mid` beside it in the
+  count-in's tempo and meter; `recordings/` is now a MIDI root. No scene
+  per pass (a pass isn't a mix). Empty passes are deleted; with REC
+  already running a take is refused. Tests in `record/notelog_test.go`,
+  `web/lessontake_test.go` and a parser round trip in `audio/source`;
+  headless Chrome ran a full pass, an empty one and the REC refusal.
+  Hearing a real take is N-062.
 - **N-001** · raised `2026-0729-1451-virtual-piano` · closed 2026-12-20, 2026-1220-2348-n001-play-socket
   Taken from Roadmap. Each tab with a piano opens `/ws/play` and sends
   note and pedal events as JSON frames, falling back to the per-note POST

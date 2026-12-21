@@ -49,7 +49,40 @@ const checkpointEvery = 50
 // Start creates recordings/bounce-<timestamp>.wav and launches the drain
 // goroutine. The returned Recorder is ready to receive Push immediately.
 func Start(dir string, sampleRate int) (*Recorder, error) {
-	return start(dir, sampleRate, int(float64(sampleRate)*2*ringSlackSeconds))
+	return StartNamed(dir, sampleRate, "bounce")
+}
+
+// StartNamed is Start with the file name's prefix chosen by the caller:
+// <prefix>-<timestamp>.wav. Lesson takes (N-013) use lesson-<slug>, so a
+// player's passes sort together by lesson in the recordings folder rather
+// than mixing with REC bounces. The prefix becomes part of a path, so it is
+// held to lowercase ASCII letters, digits and dashes: no separators, no
+// dots, nothing a request could steer out of the folder.
+func StartNamed(dir string, sampleRate int, prefix string) (*Recorder, error) {
+	if !validPrefix(prefix) {
+		return nil, serr.New("invalid take name prefix", "prefix", prefix)
+	}
+	return start(dir, sampleRate, int(float64(sampleRate)*2*ringSlackSeconds), prefix)
+}
+
+// maxPrefixLen keeps a take's file name well inside every filesystem's
+// 255-byte limit once the timestamp, suffix and extension are added.
+const maxPrefixLen = 64
+
+// validPrefix reports whether p is a safe file-name prefix: 1..64 bytes of
+// [a-z0-9-], not starting with a dash (a name like "-x.wav" reads as a flag
+// to most command-line tools a player might point at the folder).
+func validPrefix(p string) bool {
+	if p == "" || len(p) > maxPrefixLen || p[0] == '-' {
+		return false
+	}
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // ringSlackSeconds is how much disk stall the ring rides out, in time
@@ -58,9 +91,9 @@ func Start(dir string, sampleRate int) (*Recorder, error) {
 // power of two, so at 44.1 and 48 kHz this is still exactly 1<<18.
 const ringSlackSeconds = 2.5
 
-// start is Start with the ring size as a parameter, so tests can force
-// overruns with a small one.
-func start(dir string, sampleRate, ringSamples int) (*Recorder, error) {
+// start is StartNamed with the ring size as a parameter, so tests can force
+// overruns with a small one. prefix must already be valid.
+func start(dir string, sampleRate, ringSamples int, prefix string) (*Recorder, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, serr.Wrap(err, "dir", dir)
 	}
@@ -69,7 +102,7 @@ func start(dir string, sampleRate, ringSamples int) (*Recorder, error) {
 	// within one second) gets a -2, -3, … suffix. newWavWriter opens with
 	// O_EXCL, so the existence check and the create are one atomic step —
 	// no window in which a second start could claim the same name.
-	stamp := "bounce-" + time.Now().Format("20060102-150405")
+	stamp := prefix + "-" + time.Now().Format("20060102-150405")
 	var (
 		w    *wavWriter
 		path string

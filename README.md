@@ -17,13 +17,13 @@ A web-controlled digital audio workstation / mixing console in Go for macOS.
 
 - **Configurable channel count** (`config.json` or `-channels N`), plus group buses and a master bus with an always-on safety limiter.
 - **Per-channel strip**: input gain, constant-power L/R pan, noise gate (hysteresis + attack/hold/release), high-pass and low-pass filters, 3 parametric EQ bands (RBJ biquads), compressor/limiter (soft knee, ratio ≥ 20 acts as a limiter), reverb with configurable pre-delay (Schroeder/Freeverb topology), mute, and **solo** (AFL: the speakers play only the soloed channels from a solo bus with its own safety limiter, while the mix, meters and recordings carry on unchanged; a lit SOLO key in the top bar clears them all).
-- **Sources per channel** (the strip's **Src** select): live capture (full duplex), WAV file playback (`samples/*.wav` or a bounce from `recordings/`; 16/24-bit PCM + float, auto-resampled), a test oscillator, the additive synth (eight presets, see below), a SoundFont instrument (any `soundbanks/*.sf2` bank: 128 GM programs, plus drum mode with the bank's own kits), or a MIDI song player (`midifiles/*.mid` rendered through a bank, with play/pause/stop, a seek bar that chases program and controller state to the new spot, and a loop switch that applies to the song already playing). Both bank sources have an **FX** key for the bank's own reverb and chorus, on by default, off when the strip's reverb should be the only room.
+- **Sources per channel** (the strip's **Src** select): live capture (full duplex), WAV file playback (`samples/*.wav` or a bounce from `recordings/`; 16/24-bit PCM + float, auto-resampled), a test oscillator, the additive synth (eight presets, see below), a SoundFont instrument (any `soundbanks/*.sf2` bank: 128 GM programs, plus drum mode with the bank's own kits), or a MIDI song player (`midifiles/*.mid`, or a lesson take's `.mid` from `recordings/`, rendered through a bank, with play/pause/stop, a seek bar that chases program and controller state to the new spot, and a loop switch that applies to the song already playing). Both bank sources have an **FX** key for the bank's own reverb and chorus, on by default, off when the strip's reverb should be the only room.
 - **Audio module plugins**: builtin registry (tremolo, delay) plus external Go plugins loaded from `plugins/*.so`. Parameter UIs are auto-generated from module metadata.
 - **Grouping**: route any channel to a group bus (group gain/mute) or direct to master.
 - **Digital memory**: named scenes snapshot the entire console to bytdb (pure-Go embedded DB); recall live without stopping audio. Plus master-bus recording to `recordings/*.wav`.
 - **Virtual piano**: 25-key on-screen keyboard driving a polyphonic additive synth (eight timbre presets: piano, e.piano, organ, pad, pluck, bell, flute, reed) on any channel — playable by mouse/touch (strike position = velocity), computer keyboard (tracker layout, Z/X octave), or a hardware MIDI keyboard via Web MIDI (device picker, hot-plug, stuck-note panic on unplug; its program buttons pick the instrument, drum kit or synth preset of the piano's channel).
-- **Piano tutorial**: built-in guided lessons served from `/api/lessons` — scales, first melodies (Mary Had a Little Lamb, Twinkle Twinkle, Ode to Joy), and chord progressions. Target keys get amber guide rings, wrong notes flash red and are counted, chord steps require the full set held at once, and **Listen** plays the lesson through the synth. Any input route (mouse, keys, MIDI) can answer.
-- **Getting-started tour**: a 34-step guided walk over the live console, served
+- **Piano tutorial**: built-in guided lessons served from `/api/lessons` — scales, first melodies (Mary Had a Little Lamb, Twinkle Twinkle, Ode to Joy), and chord progressions. Target keys get amber guide rings, wrong notes flash red and are counted, chord steps require the full set held at once, and **Listen** plays the lesson through the synth. Any input route (mouse, keys, MIDI) can answer. With **Rec** lit, Start records each pass from the moment the lesson arms until just after its last step: a WAV of the mix (the REC recorder, which lights while it runs) and a `.mid` of the notes and pedal, in the tempo and meter of the count-in, side by side in `recordings/` as `lesson-<lesson>-<time>`. Load the `.mid` on a MIDI song player to hear the pass back on any instrument, or open it in a DAW. A pass where nothing was played is deleted, not kept.
+- **Getting-started tour**: a 35-step guided walk over the live console, served
   from `/api/tour` and launched by **◈ Tour** in the transport bar (it opens
   itself on a first run). Each step spotlights a real control by CSS selector,
   auto-opens the collapsed section it lives in, and dims everything else —
@@ -90,7 +90,7 @@ POST as before. The socket refuses cross-origin pages, like POSTs.
 
 In either mode, file-backed sources load only from their folders: WAVs from
 `samples/` and `recordings/`, SoundFont banks from `soundbanks/`, MIDI songs
-from `midifiles/` (`samplesDir`, `recordingsDir`, `soundbanksDir`, `midiDir`
+from `midifiles/` and `recordings/` (`samplesDir`, `recordingsDir`, `soundbanksDir`, `midiDir`
 in `config.json`). The UI offers those folders' files in its selectors; a
 request or a recalled scene naming a file elsewhere is refused, and the
 channel stays silent with a warning.
@@ -270,7 +270,7 @@ audio/        engine (malgo device + block dispatch), sources (osc/wav/live)
 dsp/          biquad EQ/filters, gate, compressor, reverb, pan, ParamCell
 mixer/        Channel/Group/Master strips, console, scene state
 module/       AudioModule interface, registry, .so loader, builtins
-record/       SPSC ring, WAV writer, recorder lifecycle
+record/       SPSC ring, WAV writer, recorder lifecycle, lesson-take MIDI capture + SMF writer
 store/        bytdb scene persistence
 tour/         built-in getting-started tour (pure data, served as JSON)
 tutorial/     built-in piano lesson catalog (pure data, served as JSON)

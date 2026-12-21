@@ -14,11 +14,12 @@ import (
 // notes from every input route (mouse, computer keyboard, MIDI), and drives
 // the Listen demo through the same note API as live play.
 //
-//	┌ TUTORIAL  [lesson ▾] [Start] [Listen] [Stop] [✓ Count-in]  3/14 · 1 missed   desc ┐
-//	│ (C)(C)(G)(G)(A)(A)(G)(F)(F)(E)(E)(D)(D)(C)   ← step chips, scrolls              │
-//	└───────────────────────────────────────────────────────────────────────────────────┘
+//	┌ TUTORIAL  [lesson ▾] [Start] [Listen] [Stop] [✓ Count-in] [● Rec]  3/14 · 1 missed   desc ┐
+//	│ (C)(C)(G)(G)(A)(A)(G)(F)(F)(E)(E)(D)(D)(C)   ← step chips, scrolls                       │
+//	└────────────────────────────────────────────────────────────────────────────────────────────┘
 type TutorialPanel struct {
 	CountIn bool // render the count-in toggle checked (persisted preference)
+	Rec     bool // render the lesson-take toggle checked (persisted preference, N-013)
 }
 
 func (tp TutorialPanel) Render(b *element.Builder) (x any) {
@@ -51,6 +52,23 @@ func (tp TutorialPanel) Render(b *element.Builder) (x any) {
 					b.Input(attrs...).R()
 				}),
 				b.T("Count-in"),
+			),
+			// Lesson takes (N-013): while checked, Start records the pass
+			// from the moment the lesson arms until just after its last
+			// step, as a WAV of the mix (the REC recorder, which lights
+			// while it runs) and a .mid of the notes, both in recordings/.
+			// Same lamp key as Count-in, lit red like REC. Rendered checked
+			// server-side for the same no-flash reason.
+			b.LabelClass("tut-countin tut-rec", "title",
+				"Record each lesson pass: a WAV of the mix and a MIDI file of your notes, saved in recordings/").R(
+				b.Wrap(func() {
+					attrs := []string{"type", "checkbox", "id", "tut-rec"}
+					if tp.Rec {
+						attrs = append(attrs, "checked", "checked")
+					}
+					b.Input(attrs...).R()
+				}),
+				b.T("Rec"),
 			),
 			b.SpanClass("tut-progress", "id", "tut-progress").R(),
 			// The record to beat while a lesson runs, and how the run went

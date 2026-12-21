@@ -85,7 +85,7 @@ func TestSetChannelSourceConfinesPaths(t *testing.T) {
 	con.Dirs = &SourceDirs{
 		Wav:   []string{samples, filepath.Join(root, "recordings")},
 		Banks: filepath.Join(root, "soundbanks"),
-		Midi:  filepath.Join(root, "midifiles"),
+		Midi:  []string{filepath.Join(root, "midifiles"), filepath.Join(root, "recordings")},
 	}
 	ch := con.Channels[0]
 
@@ -141,5 +141,29 @@ func TestSceneRecallOutsideFolderWarns(t *testing.T) {
 	}
 	if con.Channels[0].Source() != nil {
 		t.Fatal("channel should be left silent")
+	}
+}
+
+// TestMidiFromRecordings (N-013): a lesson take writes its .mid beside its
+// WAV in recordings/, so recordings/ is a MIDI root as well as a WAV one,
+// and the song folder still is. Elsewhere stays refused.
+func TestMidiFromRecordings(t *testing.T) {
+	root := t.TempDir()
+	d := &SourceDirs{
+		Banks: filepath.Join(root, "soundbanks"),
+		Midi:  []string{filepath.Join(root, "midifiles"), filepath.Join(root, "recordings")},
+	}
+	bank := filepath.Join(root, "soundbanks", "GM.sf2")
+	for _, ok := range []string{
+		filepath.Join(root, "midifiles", "song.mid"),
+		filepath.Join(root, "recordings", "lesson-1-first-steps-20261220-120000.mid"),
+	} {
+		if err := d.checkSource(SourceState{Type: "midi", Path: ok, Bank: bank}); err != nil {
+			t.Errorf("%s refused: %v", ok, err)
+		}
+	}
+	bad := filepath.Join(root, "elsewhere", "x.mid")
+	if err := d.checkSource(SourceState{Type: "midi", Path: bad, Bank: bank}); err == nil {
+		t.Errorf("%s allowed", bad)
 	}
 }

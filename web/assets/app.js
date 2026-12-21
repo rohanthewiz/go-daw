@@ -340,10 +340,19 @@
   // the take is damaged: blocks dropped because the disk fell behind (each
   // written as silence in place, an audible gap that keeps the timeline) or
   // a write error that ended the file early.
+  //
+  // A lesson take (N-013) also wrote a .mid of the notes, named in d.midi,
+  // whether the tutorial or REC ended it; d.midiError says it could not be
+  // written (the WAV is fine).
   function reportTake(d) {
     if (!d || !d.path) return;
-    var msg = "Saved " + baseName(d.path) + " (" + (d.seconds || 0).toFixed(1) + " s)";
+    var msg = "Saved " + baseName(d.path) + (d.midi ? " + " + baseName(d.midi) : "") +
+      " (" + (d.seconds || 0).toFixed(1) + " s)";
     var kind = "ok";
+    if (d.midiError) {
+      msg += ". The MIDI file could not be written: " + d.midiError;
+      kind = "warn";
+    }
     if (d.dropped) {
       msg += ". " + d.dropped + " block" + (d.dropped === 1 ? "" : "s") +
         " written as silence (the disk could not keep up)";
@@ -1433,16 +1442,97 @@
       }, done);
     }
 
+    // -- lesson takes (N-013) --
+    // With Rec checked, a pass is recorded from the moment the lesson arms
+    // (after the count-in, so the clicks' bar isn't in the take; the click
+    // never reaches a take anyway) until a tail after the last step. The
+    // server records the mix through the REC recorder and the notes into a
+    // .mid (web/lessontake.go); this tab only says start and stop.
+    //
+    // takeChain orders the two posts. They are separate fetches, which the
+    // browser may send on parallel connections, so without the chain a
+    // quick Stop → Start (Count-in off) could land the new take's start
+    // before the old one's stop and be refused as "already recording". The
+    // chain resolves to the running take's id, or null when the start was
+    // refused or failed, so a stop for a take that never started sends
+    // nothing. takeLive says a take was asked for and not yet stopped, so
+    // repeated stops (Stop, then another lesson) post once.
+    //
+    //   takeStart ─► chain: POST take/start ─► id | null
+    //   takeStop  ─► chain: (id) ─► POST take/stop {id} ─► toast
+    var tutRecBox = document.getElementById("tut-rec");
+    var takeChain = Promise.resolve(null), takeLive = false, takeTail = null;
+
+    function takeStart(lesson) {
+      if (!tutRecBox || !tutRecBox.checked) return;
+      var body = { lesson: lesson.name, ch: parseInt(pianoCh(), 10) };
+      takeLive = true;
+      takeChain = takeChain.then(function () {
+        // quiet: a refusal gets its own wording below rather than the raw
+        // server text as an error toast. The lesson plays on either way.
+        return post("/api/tutorial/take/start", body, { quiet: true }).then(function (r) {
+          if (r.ok) return r.json().then(function (d) { return (d && d.id) || null; });
+          return r.text().then(function (t) {
+            // 409: REC (or a pass in another tab) already holds the one
+            // recorder. The server's text says the pass is in that take,
+            // which is true, so it is shown as is rather than as a failure.
+            // Server errors are lowercase phrases; this one is shown as a
+            // sentence of its own, so it gets a capital.
+            var msg = r.status === 409 && t
+              ? t.charAt(0).toUpperCase() + t.slice(1)
+              : "This pass isn't being recorded: " + (t || "the server is unreachable");
+            toast(msg.slice(0, 300), "warn");
+            return null;
+          });
+        });
+      });
+    }
+
+    // takeStop ends the take now: Stop, another lesson, Start or Listen
+    // again, unchecking Rec, or the tail after the last step running out.
+    // A take REC already ended answers stopped:false and shows nothing
+    // here; REC's own toast reported it.
+    function takeStop() {
+      if (takeTail) { clearTimeout(takeTail); takeTail = null; }
+      if (!takeLive) return;
+      takeLive = false;
+      takeChain = takeChain.then(function (id) {
+        if (!id) return null;
+        return post("/api/tutorial/take/stop", { id: id }).then(function (r) {
+          if (!r.ok) return null;
+          return r.json().then(function (d) {
+            if (d && d.discarded) toast("Nothing was played, so the take was discarded", "ok");
+            else reportTake(d);
+            return null;
+          });
+        });
+      });
+    }
+
+    // takeFinish runs when the last step completes. That is the moment its
+    // keys go down, so the take runs on for the step's own length plus a
+    // second and a bit for the release and any reverb to ring out. The
+    // length is read at the metronome's beat now, the pace the player was
+    // counted in at.
+    function takeFinish(lesson) {
+      if (!takeLive) return;
+      var lastStep = lesson.steps[lesson.steps.length - 1];
+      var tailMs = ((lastStep && lastStep.beats) || 1) * metroIntervalMs() + 1200;
+      takeTail = setTimeout(takeStop, tailMs);
+    }
+
     function startLesson() {
       var lesson = tutLesson();
       if (!lesson) return;
       stopDemo();
+      takeStop(); // a restart ends the previous pass's take (or its tail)
       tutActive = false; // arms only after the count-in completes
       clearGuides();
       fitBase(lesson);
       buildStrip(lesson);
       stripCursor(-1);
       countIn(function () {
+        takeStart(lesson); // first, so the take is running before the first key
         tutActive = true;
         tutStep = 0;
         tutMisses = 0;
@@ -1468,6 +1558,7 @@
         tutMsg.textContent = tutMisses === 0
           ? "Lesson complete — flawless!"
           : "Lesson complete — " + tutMisses + " missed. Try again?";
+        takeFinish(lesson);
         // Persist the pass and mirror it locally so the ✓ and the stats
         // line update immediately; the POST is fire-and-forget because the
         // server recomputes best/completions from its own row anyway.
@@ -1534,6 +1625,7 @@
       var lesson = tutLesson();
       if (!lesson) return;
       stopDemo();
+      takeStop(); // the demo is not the player's pass
       tutActive = false; // Listen is its own mode; Start re-arms checking
       clearGuides();
       fitBase(lesson);
@@ -1565,6 +1657,7 @@
     function stopTutorial() {
       tutActive = false;
       stopDemo();
+      takeStop(); // keeps a partial pass (deleted server-side if nothing was played)
       clearGuides();
       previewLesson();
     }
@@ -1604,6 +1697,7 @@
       tutSel.addEventListener("change", function () {
         tutActive = false;
         stopDemo();
+        takeStop();
         clearGuides();
         previewLesson();
       });
@@ -1612,6 +1706,12 @@
       // renders it back on the next page load, metronome-settings style.
       if (tutCountBox) tutCountBox.addEventListener("change", function () {
         post("/api/setting", { key: "tut.countin", value: tutCountBox.checked ? "1" : "0" });
+      });
+      // Rec persists the same way. Unchecking it mid-pass also ends the
+      // pass's take there: "stop recording" is what the press means.
+      if (tutRecBox) tutRecBox.addEventListener("change", function () {
+        post("/api/setting", { key: "tut.rec", value: tutRecBox.checked ? "1" : "0" });
+        if (!tutRecBox.checked) takeStop();
       });
       document.getElementById("tut-start").addEventListener("click", startLesson);
       document.getElementById("tut-demo").addEventListener("click", playDemo);

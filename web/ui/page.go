@@ -20,6 +20,7 @@ type PageData struct {
 	MetroBPM   string   // metronome tempo, from the engine (loaded from settings at startup)
 	MetroBeats string   // beats-per-bar, from the engine, always an offered meter
 	TutCountIn bool     // persisted tutorial count-in preference (default on)
+	TutRec     bool     // persisted "record lesson passes" preference (default off, N-013)
 	// Tour catalog versions (N-027): TourSeen is the version the reader last
 	// finished or dismissed (0 = never opened), TourVersion the current one.
 	// The gap between them is what the tour opens itself to show.
@@ -82,7 +83,7 @@ func MixerPage(d PageData) string {
 			// Only renders while a cross_fader insert exists (N-026).
 			element.RenderComponents(b, CrossfaderPanel{Console: d.Console}),
 			element.RenderComponents(b, PianoPanel{Console: d.Console}),
-			element.RenderComponents(b, TutorialPanel{CountIn: d.TutCountIn}),
+			element.RenderComponents(b, TutorialPanel{CountIn: d.TutCountIn, Rec: d.TutRec}),
 
 			// Last in the body so the overlay stacks above every panel it
 			// spotlights without needing to out-bid anything on z-index.

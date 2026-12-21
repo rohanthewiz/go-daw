@@ -98,6 +98,9 @@ func (srv *Server) pageHandler(ctx rweb.Context) error {
 		// Default on: the count-in is the pedagogically safer choice, so a
 		// fresh profile gets it and only an explicit uncheck persists "0".
 		TutCountIn: srv.setting("tut.countin", "1") != "0",
+		// Default off: recording every pass writes two files per lesson
+		// run, which a player should opt into (N-013).
+		TutRec: srv.setting("tut.rec", "0") == "1",
 		// Default 0, so a fresh profile is a first visit and the tour opens
 		// itself; finishing or dismissing it persists the catalog version,
 		// and it auto-opens again only on steps a later version adds (N-027).
@@ -135,18 +138,31 @@ func (srv *Server) soundfontsHandler(ctx rweb.Context) error {
 // listMidiFiles scans the configured directory for .mid/.midi songs — the
 // exact drop-a-file-and-reload discipline listSoundbanks establishes, and for
 // the same reason: the folder is tiny, so a per-render ReadDir is noise.
+//
+// The recordings folder follows, for lesson takes' .mid files (N-013): the
+// same two roots mixer.SourceDirs allows for MIDI, as listWavFiles does for
+// WAVs. A missing songs folder is still logged (it ships with demo.mid, so
+// its absence is a config mistake); a missing recordings folder is the
+// normal state until the first take, so it is not.
 func (srv *Server) listMidiFiles() (files []string) {
-	entries, err := os.ReadDir(srv.cfg.MidiDir)
-	if err != nil {
-		logger.LogErr(serr.Wrap(err, "dir", srv.cfg.MidiDir), "msg", "scanning midi files; offering none")
-		return nil
-	}
-	for _, e := range entries {
-		ext := filepath.Ext(e.Name())
-		if e.IsDir() || (!strings.EqualFold(ext, ".mid") && !strings.EqualFold(ext, ".midi")) {
+	for _, dir := range []string{srv.cfg.MidiDir, srv.cfg.RecordingsDir} {
+		if dir == "" {
 			continue
 		}
-		files = append(files, filepath.Join(srv.cfg.MidiDir, e.Name()))
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if dir == srv.cfg.MidiDir || !os.IsNotExist(err) {
+				logger.LogErr(serr.Wrap(err, "dir", dir), "msg", "scanning midi files; skipping folder")
+			}
+			continue
+		}
+		for _, e := range entries {
+			ext := filepath.Ext(e.Name())
+			if e.IsDir() || (!strings.EqualFold(ext, ".mid") && !strings.EqualFold(ext, ".midi")) {
+				continue
+			}
+			files = append(files, filepath.Join(dir, e.Name()))
+		}
 	}
 	return files
 }
@@ -455,6 +471,7 @@ func (srv *Server) applyNote(src string, chID int, req noteReq) (int, error) {
 	} else {
 		syn.NoteOff(req.Note)
 	}
+	srv.captureNote(ch.ID, req) // into a lesson take, if one records this channel (N-013)
 	srv.pushNote(src, ch.ID, req.Note, req.On)
 	return 0, nil
 }
@@ -495,6 +512,7 @@ func (srv *Server) applyPedal(chID int, down bool) (int, error) {
 		return 409, serr.New("channel source has no sustain pedal", "channel", strconv.Itoa(ch.ID))
 	}
 	sus.Sustain(down)
+	srv.capturePedal(ch.ID, down)
 	return 0, nil
 }
 
@@ -786,7 +804,16 @@ func (srv *Server) recordStartHandler(ctx rweb.Context) error {
 // captured: the path (so the UI can say where it went), the duration in the
 // file, and — when non-zero/nil — dropped blocks and the write error that
 // cut the take short, so a damaged take is announced, not discovered later.
+//
+// REC can end a lesson take too (N-013): the take is the engine's one
+// recorder, lit in every tab. Then the take's .mid is written here and
+// named in the answer ("midi"), so the pass is kept whole whichever key
+// ended it. takeMu covers the stop and the finish, so a lesson take can't
+// start in between and be mistaken for the one that just stopped. The
+// match is on the path, which is unique per take (O_EXCL names).
 func (srv *Server) recordStopHandler(ctx rweb.Context) error {
+	srv.takeMu.Lock()
+	defer srv.takeMu.Unlock()
 	rec := srv.engine.Recorder()
 	path, seconds, err := srv.engine.StopRecording()
 	if err != nil {
@@ -800,6 +827,9 @@ func (srv *Server) recordStopHandler(ctx rweb.Context) error {
 		if werr := rec.Err(); werr != nil {
 			resp["error"] = werr.Error()
 		}
+	}
+	if t := srv.take.Load(); t != nil && t.rec.Path() == path {
+		srv.finishTake(t, resp)
 	}
 	return ctx.WriteJSON(resp)
 }
@@ -1007,6 +1037,14 @@ var settingValidators = map[string]func(value string) error{
 			return nil
 		}
 		return serr.New("count-in flag must be 0 or 1", "value", value)
+	},
+	"tut.rec": func(value string) error {
+		// Record lesson passes (N-013); a boolean like tut.countin.
+		switch value {
+		case "0", "1":
+			return nil
+		}
+		return serr.New("lesson-take flag must be 0 or 1", "value", value)
 	},
 	"tour.seen": func(value string) error {
 		// The catalog version the reader last finished or dismissed (N-027).

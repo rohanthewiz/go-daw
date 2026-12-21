@@ -254,7 +254,7 @@ func TestRingGapsBecomeSilence(t *testing.T) {
 // its own place in the file, as itself or as silence. Which blocks drop
 // depends on scheduling; the timeline must hold either way.
 func TestRecorderKeepsTimelineThroughDrops(t *testing.T) {
-	rec, err := start(t.TempDir(), 48000, 1024)
+	rec, err := start(t.TempDir(), 48000, 1024, "bounce")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -39,6 +39,53 @@ type Lesson struct {
 // callers must treat it as read-only.
 func Lessons() []Lesson { return builtin }
 
+// Find returns the catalog lesson with exactly this name. Names are the
+// lessons' stable identity (progress rows are keyed by them too), and a
+// lesson take (N-013) names its files after the lesson, so the server
+// resolves the name a client sends here rather than trusting the string:
+// only catalog names ever reach a file name.
+func Find(name string) (Lesson, bool) {
+	for _, l := range builtin {
+		if l.Name == name {
+			return l, true
+		}
+	}
+	return Lesson{}, false
+}
+
+// maxSlugLen leaves room for "lesson-" inside the recorder's 64-byte
+// prefix limit (record.StartNamed).
+const maxSlugLen = 48
+
+// Slug is the lesson's name as a file-name piece: lowercase ASCII letters
+// and digits, every other run of characters one dash, no dash at either
+// end. "3 · Mary Had a Little Lamb" → "3-mary-had-a-little-lamb". The
+// leading lesson number keeps every slug distinct even if two lessons ever
+// share a title.
+func (l Lesson) Slug() string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(l.Name) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			if dash && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			dash = false
+			b.WriteRune(r)
+			continue
+		}
+		dash = true
+	}
+	s := b.String()
+	if len(s) > maxSlugLen {
+		s = strings.TrimRight(s[:maxSlugLen], "-")
+	}
+	if s == "" {
+		return "lesson"
+	}
+	return s
+}
+
 // semitones maps a note letter to its offset within an octave (C = 0).
 var semitones = map[byte]int{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 

@@ -107,3 +107,41 @@ func TestSoloCrossfadeHasNoStep(t *testing.T) {
 		t.Fatalf("crossfade didn't reach the solo bus by the block's end: %.4f", out[2*(n-1)])
 	}
 }
+
+// TestStopRecordingIf (N-013): a lesson take stops only its own recorder.
+// Once REC has ended it and a new take started, the lesson's stop must
+// leave the new take running; and it reports whether it stopped anything.
+func TestStopRecordingIf(t *testing.T) {
+	cfg := &config.Config{ChannelCount: 1, SampleRate: 48000, BlockSize: 256, RecordingsDir: t.TempDir()}
+	e := NewEngine(cfg)
+
+	lesson, err := e.StartRecordingNamed("lesson-1-first-steps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.StartRecordingNamed("lesson-1-first-steps"); err == nil {
+		t.Fatal("second take started while one records")
+	}
+	// REC ends the lesson's take, and a REC take starts.
+	if _, _, err := e.StopRecording(); err != nil {
+		t.Fatal(err)
+	}
+	other, err := e.StartRecording()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, stopped := e.StopRecordingIf(lesson); stopped {
+		t.Fatal("StopRecordingIf stopped a recorder that was no longer the engine's")
+	}
+	if e.Recorder() != other {
+		t.Fatal("the unrelated take was detached")
+	}
+	path, _, stopped := e.StopRecordingIf(other)
+	if !stopped || path != other.Path() || e.Recorder() != nil {
+		t.Fatalf("StopRecordingIf(own) = %q, %v; recorder after = %v", path, stopped, e.Recorder())
+	}
+	if _, _, stopped := e.StopRecordingIf(nil); stopped {
+		t.Fatal("StopRecordingIf(nil) reported a stop")
+	}
+}

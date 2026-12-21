@@ -615,6 +615,23 @@ var builtin = []Step{
 			"the run can no longer beat your best. It is stored in the same database as " +
 			"your scenes.",
 	},
+	{
+		// N-013. Explains rather than asks: checking it would put files on
+		// disk on the reader's next Start, which they should choose with
+		// the step's words in front of them, not to tick a tour box.
+		Section: "Lessons",
+		Target:  ".tut-rec",
+		Place:   "above",
+		Title:   "Record your passes",
+		Body: "With Rec lit, Start records the pass from the moment the lesson arms until " +
+			"just after its last step: a WAV of the mix and a MIDI file of your notes, " +
+			"side by side in the recordings folder, named after the lesson. REC lights " +
+			"while it runs. A pass where nothing was played is thrown away.",
+		Tip: "Load the .mid on a channel's MIDI song player to hear your pass back on " +
+			"any instrument, or open it in a DAW: it carries the tempo and meter you " +
+			"were counted in at.",
+		Since: 2,
+	},
 
 	// ---- next ----
 	{

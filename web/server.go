@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rohanthewiz/go-daw/audio"
@@ -46,6 +47,16 @@ type Server struct {
 	// metroMu serializes metronome posts (metronomeHandler), which read the
 	// engine's metronome state, change part of it, and push the difference.
 	metroMu sync.Mutex
+
+	// Lesson takes (N-013, lessontake.go). take is the pass being recorded,
+	// nil otherwise; an atomic pointer so the note path (applyNote, every
+	// key) checks it without a lock. takeMu serializes everything that
+	// starts or ends a take, record/stop included, so a take can't start
+	// between REC stopping the recorder and its .mid being written.
+	// takeSeq numbers takes (under takeMu).
+	takeMu  sync.Mutex
+	take    atomic.Pointer[lessonTake]
+	takeSeq uint64
 }
 
 // Start compiles the stylesheet, wires all routes, launches the meter
@@ -139,6 +150,8 @@ func (srv *Server) httpServer(opts rweb.ServerOptions) *rweb.Server {
 	api.Get("/tour", srv.tourHandler)
 	api.Get("/tutorial/progress", srv.tutorialProgressHandler)
 	api.Post("/tutorial/pass", srv.tutorialPassHandler)
+	api.Post("/tutorial/take/start", srv.takeStartHandler)
+	api.Post("/tutorial/take/stop", srv.takeStopHandler)
 	api.Get("/soundfonts", srv.soundfontsHandler)
 	api.Get("/midifiles", srv.midiFilesHandler)
 	api.Get("/wavfiles", srv.wavFilesHandler)

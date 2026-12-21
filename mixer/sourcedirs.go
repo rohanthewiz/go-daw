@@ -24,7 +24,7 @@ import (
 type SourceDirs struct {
 	Wav   []string // WAV playback roots: samples, then recordings (bounces play back)
 	Banks string   // .sf2 SoundFont banks (the sfont source and the midi player's bank)
-	Midi  string   // .mid / .midi songs
+	Midi  []string // .mid / .midi roots: songs, then recordings (a lesson take's .mid, N-013)
 }
 
 // checkSource rejects a SourceState whose file paths fall outside the
@@ -43,7 +43,7 @@ func (d *SourceDirs) checkSource(ss SourceState) error {
 	case "sfont":
 		return allowPath(ss.Path, []string{d.Banks})
 	case "midi":
-		if err := allowPath(ss.Path, []string{d.Midi}); err != nil {
+		if err := allowPath(ss.Path, d.Midi); err != nil {
 			return err
 		}
 		return allowPath(ss.Bank, []string{d.Banks})

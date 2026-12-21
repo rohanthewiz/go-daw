@@ -65,11 +65,12 @@ func NewEngine(cfg *config.Config) *Engine {
 	// File-backed sources may only come from the folders the UI lists
 	// (N-039). Set here, the app's only Console constructor, so no wiring
 	// path can forget it. Recordings are a WAV root so a bounce can be
-	// played back on a channel.
+	// played back on a channel, and a MIDI root so a lesson take's .mid
+	// (N-013) can be played back through the song player.
 	con.Dirs = &mixer.SourceDirs{
 		Wav:   []string{cfg.SamplesDir, cfg.RecordingsDir},
 		Banks: cfg.SoundbanksDir,
-		Midi:  cfg.MidiDir,
+		Midi:  []string{cfg.MidiDir, cfg.RecordingsDir},
 	}
 	return &Engine{
 		Console:    con,
@@ -171,10 +172,18 @@ func (e *Engine) teardownContext() {
 // with an unpatched header. The early Load is only a fast path that avoids
 // creating a file just to throw it away.
 func (e *Engine) StartRecording() (*record.Recorder, error) {
+	return e.StartRecordingNamed("bounce")
+}
+
+// StartRecordingNamed is StartRecording with the take's file-name prefix
+// chosen by the caller (record.StartNamed): lesson takes (N-013) are
+// lesson-<slug>-<stamp>.wav. Same single-recorder rule: one take at a time,
+// whoever started it.
+func (e *Engine) StartRecordingNamed(prefix string) (*record.Recorder, error) {
 	if e.recorder.Load() != nil {
 		return nil, serr.New("already recording")
 	}
-	rec, err := record.Start(e.cfg.RecordingsDir, e.cfg.SampleRate)
+	rec, err := record.StartNamed(e.cfg.RecordingsDir, e.cfg.SampleRate, prefix)
 	if err != nil {
 		return nil, serr.Wrap(err)
 	}
@@ -196,6 +205,21 @@ func (e *Engine) StopRecording() (string, float64, error) {
 	}
 	path, seconds := rec.Stop()
 	return path, seconds, nil
+}
+
+// StopRecordingIf stops rec only if it is still the engine's recorder,
+// with the same detach-then-finalize order as StopRecording. A lesson take
+// (N-013) stops its own recorder this way: if REC was pressed during the
+// pass and a new take started since, a plain StopRecording from the lesson
+// would end that unrelated take. The compare-and-swap makes "is it still
+// mine?" and the detach one step. stopped is false when rec was not
+// installed (already stopped, or never was).
+func (e *Engine) StopRecordingIf(rec *record.Recorder) (path string, seconds float64, stopped bool) {
+	if rec == nil || !e.recorder.CompareAndSwap(rec, nil) {
+		return "", 0, false
+	}
+	path, seconds = rec.Stop()
+	return path, seconds, true
 }
 
 // Recorder returns the active recorder or nil.

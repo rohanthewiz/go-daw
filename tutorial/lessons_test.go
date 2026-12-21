@@ -1,6 +1,9 @@
 package tutorial
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestMidiParsing pins the scientific-pitch → MIDI mapping. C4 = 60 is the
 // anchor the whole UI (piano base, lessons) is built around.
@@ -79,5 +82,56 @@ func TestStepLengthsInBeats(t *testing.T) {
 				t.Errorf("lesson %q step %d: %v beats is not a whole beat", l.Name, i, s.Beats)
 			}
 		}
+	}
+}
+
+// TestFindAndSlug (N-013): a lesson take is named lesson-<slug>-<stamp>, so
+// every catalog lesson must resolve by name and have a slug that is a valid
+// recorder prefix once "lesson-" is added (1..64 bytes of [a-z0-9-], see
+// record.StartNamed), distinct from every other lesson's so two lessons'
+// takes never share a name.
+func TestFindAndSlug(t *testing.T) {
+	seen := map[string]string{}
+	for _, l := range Lessons() {
+		got, found := Find(l.Name)
+		if !found || got.Name != l.Name {
+			t.Errorf("Find(%q) = %q, %v", l.Name, got.Name, found)
+		}
+		slug := l.Slug()
+		prefix := "lesson-" + slug
+		if len(prefix) > 64 || slug == "" || slug[0] == '-' || slug[len(slug)-1] == '-' {
+			t.Errorf("lesson %q: slug %q unusable as a take prefix", l.Name, slug)
+		}
+		for _, c := range slug {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				t.Errorf("lesson %q: slug %q has %q", l.Name, slug, c)
+			}
+		}
+		if other, dup := seen[slug]; dup {
+			t.Errorf("lessons %q and %q share slug %q", other, l.Name, slug)
+		}
+		seen[slug] = l.Name
+	}
+
+	if _, found := Find("../../etc/passwd"); found {
+		t.Error("Find matched a name not in the catalog")
+	}
+
+	cases := map[string]string{
+		"3 · Mary Had a Little Lamb": "3-mary-had-a-little-lamb",
+		"7 · Pop Progression":        "7-pop-progression",
+		"  Ünïcode -- only?? ":       "n-code-only",
+		"···":                        "lesson",
+	}
+	for name, want := range cases {
+		if got := (Lesson{Name: name}).Slug(); got != want {
+			t.Errorf("Slug(%q) = %q, want %q", name, got, want)
+		}
+	}
+	// Cut to maxSlugLen (48) right after a word: the dash that would end
+	// the slug is trimmed too.
+	long := (Lesson{Name: strings.Repeat("a", 47) + " bbbb"}).Slug()
+	if want := strings.Repeat("a", 47); long != want {
+		t.Errorf("long slug = %q, want %q", long, want)
 	}
 }

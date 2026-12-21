@@ -30,7 +30,7 @@ Seeded 2026-11-18 (session `2026-1118-0719-reliability-pass`) by `/next-list see
   (Closed, Non-goals, or a move between the three).
 - Open, Validate and Roadmap each stay in ID order.
 
-**Next ID:** N-061
+**Next ID:** N-062
 
 ## Open
 
@@ -46,7 +46,11 @@ defect.
   Play the virtual piano live in a browser: mouse/touch glissando, computer
   keys + Z/X octave, space sustain. The session ran only a scratchpad render
   check; later sessions drove notes over HTTP (`2026-0731-0731-soundfont-source`)
-  but never the on-screen keys.
+  but never the on-screen keys. Since N-001 the keys send over the play
+  socket: `2026-1220-2348-n001-play-socket` dispatched synthetic keydown/up
+  ("a", Space) in headless Chrome and saw notes and pedal reach the server
+  with no POSTs, but nothing was heard and no real mouse, touch or key was
+  used.
 
 - **N-009** · raised `2026-0729-1545-web-midi` · value low
   Web MIDI with a physical keyboard: permission prompt, hot-plug, velocity-0
@@ -104,16 +108,22 @@ defect.
   begin on a downbeat, and the demo's notes sit on the clicks, still so
   after a BPM edit or tap made mid count-in or mid demo (N-060).
 
+- **N-061** · raised `2026-1220-2348-n001-play-socket` · value low
+  Play from a tablet over Wi-Fi (`-addr :8000`) through the play socket
+  (N-001). Every path was checked on loopback only: the Go tests and
+  headless Chrome (socket used, POST fallback while down, reconnect at
+  0.5 s, refusal toast). On the tablet: fast taps and big chords feel
+  immediate, and no note sticks. Turn Wi-Fi off mid-chord with the pedal
+  down: the notes and pedal should stop within ~10 s (5 s pings + 5 s
+  pong timeout), with "play socket ended with keys down" in the server
+  log. Turn Wi-Fi back on: the socket reconnects and notes go by socket
+  again.
+
 ## Roadmap
 
 Wanted but deferred. Seeded from the items session docs filed under
 "Deferred / future ideas" (and the `.cats-todo` note calling the MIDI ones
 "closer to a full session than a quick win").
-
-- **N-001** · raised `2026-0729-1451-virtual-piano` · value low
-  WebSocket note channel to replace the per-note HTTP POST (~1–2 ms on
-  loopback); matters for remote play. rweb supports WS; nothing in-repo uses
-  it yet.
 
 - **N-006** · raised `2026-0729-1545-web-midi` · value low
   Native Go MIDI input (`gitlab.com/gomidi/midi/v2` + `rtmididrv`) for
@@ -170,6 +180,15 @@ Wanted but deferred. Seeded from the items session docs filed under
 
 Closures before this file existed live in the session docs' bodies.
 
+- **N-001** · raised `2026-0729-1451-virtual-piano` · closed 2026-12-20, 2026-1220-2348-n001-play-socket
+  Taken from Roadmap. Each tab with a piano opens `/ws/play` and sends
+  note and pedal events as JSON frames, falling back to the per-note POST
+  while the socket connects or reconnects; both paths share
+  `applyNote`/`applyPedal`. The server releases a socket's held notes and
+  pedal when it ends (pings every 5 s). Loopback, send to push: POST
+  median 0.4 ms / p90 1.6 ms, socket ≤ 0.1 ms / 0.9 ms. Tests in
+  `web/play_test.go`; headless Chrome checked the socket path, fallback,
+  reconnect and refusal toast. The tablet run is N-061.
 - **N-027** · raised `2026-0808-1332-getting-started-tour` · closed 2026-12-01, 2026-1201-2333-n027-tour-whats-new
   The premise had not arrived (same 7 sections, 34 steps as at raising;
   N-028's picker already re-runs a section), and the user chose to build a
